@@ -14,6 +14,7 @@ import type {
 import { DEFAULT_SETTINGS, SQLITE_DB_NAME } from "./constants";
 import { generateEventId, type EventFormInput } from "./events";
 import { getBundledHolidays } from "./holidays";
+import { dedupeImportedEvents } from "./ics";
 import type { CachedWeather, WeatherPayload } from "./weather";
 
 /** 判斷目前是否執行於 Tauri 原生容器環境 */
@@ -564,4 +565,152 @@ export async function saveWeatherCache(
   const all = readLocalJson<Record<string, CachedWeather>>(LS_WEATHER_CACHE_KEY, {});
   all[city] = { payload, fetchedAt };
   writeLocalJson(LS_WEATHER_CACHE_KEY, all);
+}
+
+/** 讀取全部行程（供 JSON／.ics 備份匯出與去重使用，M6） */
+export async function getAllEvents(): Promise<CalendarEvent[]> {
+  await initDatabase();
+  if (sqliteDb) {
+    return sqliteDb.select<CalendarEvent[]>(
+      `SELECT id, title, date, start_time, end_time, all_day, reminder_minutes,
+              category, note, done, recurrence, created_at, updated_at
+       FROM events
+       ORDER BY date ASC, all_day DESC, COALESCE(start_time, '') ASC, created_at ASC;`
+    );
+  }
+  const all = readLocalJson<CalendarEvent[]>(LS_EVENTS_KEY, []);
+  return [...all].sort((a, b) => {
+    if (a.date !== b.date) return a.date.localeCompare(b.date);
+    if (a.all_day !== b.all_day) return b.all_day - a.all_day;
+    const ta = a.start_time ?? "";
+    const tb = b.start_time ?? "";
+    if (ta !== tb) return ta.localeCompare(tb);
+    return a.created_at.localeCompare(b.created_at);
+  });
+}
+
+/** 取得目前行程總筆數（供匯入確認彈窗顯示） */
+export async function getEventCount(): Promise<number> {
+  await initDatabase();
+  if (sqliteDb) {
+    const rows = await sqliteDb.select<{ cnt: number }[]>("SELECT COUNT(*) AS cnt FROM events;");
+    return rows[0]?.cnt ?? 0;
+  }
+  return readLocalJson<CalendarEvent[]>(LS_EVENTS_KEY, []).length;
+}
+
+async function insertEventRow(db: Database, event: CalendarEvent): Promise<void> {
+  await db.execute(
+    `INSERT INTO events (
+       id, title, date, start_time, end_time, all_day, reminder_minutes,
+       category, note, done, recurrence, created_at, updated_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+    [
+      event.id,
+      event.title,
+      event.date,
+      event.start_time,
+      event.end_time,
+      event.all_day,
+      event.reminder_minutes,
+      event.category,
+      event.note,
+      event.done,
+      event.recurrence,
+      event.created_at,
+      event.updated_at,
+    ]
+  );
+}
+
+/**
+ * 以驗證通過的 JSON 備份整包取代現有行程並合併設定（M6）
+ * 注意：tauri-plugin-sql 採 sqlx 連線池，不可跨多個 execute() 執行 BEGIN/COMMIT，
+ * 故先快照舊行程於記憶體，寫入失敗時自動嘗試回滾還原舊資料。
+ */
+export async function replaceAllFromBackup(
+  events: readonly CalendarEvent[],
+  settingsPatch?: Partial<AppSettings>
+): Promise<AppSettings> {
+  await initDatabase();
+
+  if (sqliteDb) {
+    const previousEvents = await getAllEvents();
+    await sqliteDb.execute("DELETE FROM events;");
+    try {
+      for (const ev of events) {
+        await insertEventRow(sqliteDb, ev);
+      }
+    } catch (err) {
+      // 盡力回復舊資料避免還原中斷造成資料遺失
+      try {
+        await sqliteDb.execute("DELETE FROM events;");
+        for (const oldEv of previousEvents) {
+          await insertEventRow(sqliteDb, oldEv);
+        }
+      } catch {
+        // 交由外層顯示錯誤訊息
+      }
+      throw err;
+    }
+
+    if (settingsPatch) {
+      const entries = Object.entries(settingsPatch) as [
+        keyof AppSettings,
+        AppSettings[keyof AppSettings],
+      ][];
+      for (const [key, value] of entries) {
+        if (value !== undefined) {
+          await sqliteDb.execute(
+            "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
+            [key, JSON.stringify(value)]
+          );
+        }
+      }
+    }
+
+    await checkpointWal();
+    return getSettings();
+  }
+
+  writeLocalJson<CalendarEvent[]>(LS_EVENTS_KEY, [...events]);
+  if (settingsPatch) {
+    const current = readLocalJson<AppSettings>(LS_SETTINGS_KEY, { ...DEFAULT_SETTINGS });
+    writeLocalJson<AppSettings>(LS_SETTINGS_KEY, { ...current, ...settingsPatch });
+  }
+  return getSettings();
+}
+
+/** 合併匯入外部行程（如 Google 日曆 .ics），自動略過重複項目並回傳新增／略過筆數 */
+export async function mergeImportedEvents(
+  incoming: readonly CalendarEvent[]
+): Promise<{ added: number; skipped: number }> {
+  await initDatabase();
+  const existing = await getAllEvents();
+  const { toInsert, skipped } = dedupeImportedEvents(existing, incoming);
+
+  if (toInsert.length === 0) {
+    return { added: 0, skipped };
+  }
+
+  if (sqliteDb) {
+    const existingIds = new Set(existing.map((e) => e.id));
+    for (const ev of toInsert) {
+      const safeId = existingIds.has(ev.id) ? generateEventId() : ev.id;
+      existingIds.add(safeId);
+      await insertEventRow(sqliteDb, { ...ev, id: safeId });
+    }
+    await checkpointWal();
+    return { added: toInsert.length, skipped };
+  }
+
+  const all = readLocalJson<CalendarEvent[]>(LS_EVENTS_KEY, []);
+  const existingIds = new Set(all.map((e) => e.id));
+  for (const ev of toInsert) {
+    const safeId = existingIds.has(ev.id) ? generateEventId() : ev.id;
+    existingIds.add(safeId);
+    all.push({ ...ev, id: safeId });
+  }
+  writeLocalJson(LS_EVENTS_KEY, all);
+  return { added: toInsert.length, skipped };
 }

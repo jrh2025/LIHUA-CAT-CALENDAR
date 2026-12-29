@@ -707,6 +707,12 @@ export function App() {
           onToggleDone={handleToggleDone}
           onRequestDelete={setDeleteTarget}
         />
+
+        {!isNative ? (
+          <p className="app-pwa-footer" role="note">
+            網頁預覽模式：小工具與原生提醒需使用 Android App
+          </p>
+        ) : null}
       </main>
 
       <EventEditor
@@ -715,6 +721,7 @@ export function App() {
         defaultReminderMinutes={settings.default_reminder_minutes}
         editingEvent={editingEvent}
         onSave={handleSaveEvent}
+        onShowToast={showToast}
         onClose={() => {
           setEditorOpen(false);
           setEditingEvent(null);
@@ -741,8 +748,15 @@ export function App() {
         todayKey={formatDateKey(today)}
         notifStatus={notifStatus}
         onUpdateSetting={handleUpdateSetting}
+        onSettingsReplaced={(nextSettings) => {
+          setSettings(nextSettings);
+          if (isValidWeatherCity(nextSettings.weather_city)) {
+            activeCityRef.current = nextSettings.weather_city;
+          }
+        }}
         onEventsChanged={handleEventsChanged}
         onRefreshNotifStatus={refreshNotifStatus}
+        onShowToast={showToast}
         onClose={() => setSettingsOpen(false)}
       />
 

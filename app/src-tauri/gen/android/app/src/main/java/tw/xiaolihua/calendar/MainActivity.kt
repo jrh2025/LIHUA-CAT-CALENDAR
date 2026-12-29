@@ -2,6 +2,7 @@ package tw.xiaolihua.calendar
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -13,11 +14,14 @@ import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
+import android.provider.CalendarContract
 import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import java.io.File
 import tw.xiaolihua.calendar.reminder.ReminderScheduler
 import tw.xiaolihua.calendar.widget.LihuaWidgetProvider
 import tw.xiaolihua.calendar.widget.WidgetDbReader
@@ -135,6 +139,80 @@ private class XiaolihuaJsBridge(
     @JavascriptInterface
     fun consumeLaunchDate(): String {
         return activity.consumePendingLaunchDate()
+    }
+
+    /** 寫入備份檔至 files/backups/ 並透過 FileProvider 喚起系統分享（零額外儲存權限） */
+    @JavascriptInterface
+    fun exportAndShareFile(filename: String, mimeType: String, content: String): String {
+        return try {
+            val safeName = CalendarIntentHelper.sanitizeExportFilename(filename)
+            val backupsDir = File(appContext.filesDir, "backups")
+            if (!backupsDir.exists()) {
+                backupsDir.mkdirs()
+            }
+            val outFile = File(backupsDir, safeName)
+            outFile.writeText(content, Charsets.UTF_8)
+
+            // 僅保留最新 10 份暫存匯出檔，避免佔用裝置空間
+            backupsDir.listFiles()
+                ?.sortedByDescending { it.lastModified() }
+                ?.drop(10)
+                ?.forEach { it.delete() }
+
+            val authority = "${appContext.packageName}.fileprovider"
+            val contentUri = FileProvider.getUriForFile(appContext, authority, outFile)
+            val safeMime = mimeType.ifBlank { "application/octet-stream" }
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = safeMime
+                putExtra(Intent.EXTRA_STREAM, contentUri)
+                putExtra(Intent.EXTRA_SUBJECT, safeName)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(shareIntent, "匯出／分享 $safeName").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            appContext.startActivity(chooser)
+            "{\"ok\":true,\"filename\":${CalendarIntentHelper.jsonEscape(safeName)},\"error\":null}"
+        } catch (ex: Exception) {
+            val msg = ex.message ?: ex.javaClass.simpleName
+            "{\"ok\":false,\"filename\":null,\"error\":${CalendarIntentHelper.jsonEscape(msg)}}"
+        }
+    }
+
+    /** 以系統 CalendarContract ACTION_INSERT 喚起 Google／系統日曆新增單筆行程（零日曆權限） */
+    @JavascriptInterface
+    fun addEventToDeviceCalendar(
+        title: String,
+        dateKey: String,
+        startTime: String,
+        endTime: String,
+        allDay: Boolean,
+        note: String
+    ): String {
+        val range = CalendarIntentHelper.computeCalendarTimes(
+            dateKey = dateKey,
+            startTime = startTime.ifBlank { null },
+            endTime = endTime.ifBlank { null },
+            allDay = allDay
+        ) ?: return "{\"ok\":false,\"reason\":\"invalid_date\"}"
+
+        val intent = Intent(Intent.ACTION_INSERT).apply {
+            data = CalendarContract.Events.CONTENT_URI
+            putExtra(CalendarContract.Events.TITLE, title.trim())
+            putExtra(CalendarContract.Events.DESCRIPTION, note.trim())
+            putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, range.allDay)
+            putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, range.beginMillis)
+            putExtra(CalendarContract.EXTRA_EVENT_END_TIME, range.endMillis)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            appContext.startActivity(intent)
+            "{\"ok\":true,\"reason\":null}"
+        } catch (_: ActivityNotFoundException) {
+            "{\"ok\":false,\"reason\":\"no_calendar_app\"}"
+        } catch (_: Exception) {
+            "{\"ok\":false,\"reason\":\"failed\"}"
+        }
     }
 }
 

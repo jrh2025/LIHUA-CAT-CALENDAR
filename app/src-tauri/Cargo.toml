@@ -1,6 +1,6 @@
 [package]
 name = "xiaolihua_calendar"
-version = "0.1.0"
+version = "0.6.0"
 description = "小狸花陪你過日子 — 有角色陪伴的台灣在地月曆"
 authors = ["小狸花團隊"]
 edition = "2021"

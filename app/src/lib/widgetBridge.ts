@@ -44,6 +44,21 @@ export interface NativeLocationEventDetail {
   reason?: string;
 }
 
+/** 原生 Android 備份檔案匯出與系統分享結果 */
+export interface NativeShareExportResult {
+  available: boolean;
+  ok: boolean;
+  filename: string | null;
+  error: string | null;
+}
+
+/** 原生 Android 喚起系統／Google 日曆新增行程結果 */
+export interface NativeCalendarInsertResult {
+  available: boolean;
+  ok: boolean;
+  reason: string | null;
+}
+
 interface XiaolihuaNativeInterface {
   refreshWidgets?: () => string;
   inspectSqliteForWidget?: () => string;
@@ -54,6 +69,15 @@ interface XiaolihuaNativeInterface {
   openNotificationSettings?: () => boolean;
   openExactAlarmSettings?: () => boolean;
   consumeLaunchDate?: () => string;
+  exportAndShareFile?: (filename: string, mimeType: string, content: string) => string;
+  addEventToDeviceCalendar?: (
+    title: string,
+    dateKey: string,
+    startTime: string,
+    endTime: string,
+    allDay: boolean,
+    note: string
+  ) => string;
 }
 
 declare global {
@@ -225,6 +249,71 @@ export function consumeAndroidLaunchDate(): string | null {
   if (typeof fn !== "function") return null;
   const val = fn.call(window.XiaolihuaNative);
   return val && val.trim() ? val.trim() : null;
+}
+
+/** 透過 Android FileProvider 匯出檔案至私有 backups/ 並喚起系統分享（零額外權限） */
+export function exportAndShareAndroidFile(
+  filename: string,
+  mimeType: string,
+  content: string
+): NativeShareExportResult {
+  const fn = window.XiaolihuaNative?.exportAndShareFile;
+  if (typeof fn !== "function") {
+    return { available: false, ok: false, filename: null, error: null };
+  }
+  try {
+    const parsed = JSON.parse(
+      fn.call(window.XiaolihuaNative, filename, mimeType, content)
+    ) as Partial<NativeShareExportResult>;
+    return {
+      available: true,
+      ok: Boolean(parsed.ok),
+      filename: parsed.filename ?? null,
+      error: parsed.error ?? null,
+    };
+  } catch (err) {
+    return {
+      available: true,
+      ok: false,
+      filename: null,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+/** 透過 Android CalendarContract ACTION_INSERT 開啟 Google／系統日曆預填行程（零額外權限） */
+export function addEventToAndroidCalendar(params: {
+  title: string;
+  date: string;
+  startTime: string | null;
+  endTime: string | null;
+  allDay: boolean;
+  note: string;
+}): NativeCalendarInsertResult {
+  const fn = window.XiaolihuaNative?.addEventToDeviceCalendar;
+  if (typeof fn !== "function") {
+    return { available: false, ok: false, reason: null };
+  }
+  try {
+    const parsed = JSON.parse(
+      fn.call(
+        window.XiaolihuaNative,
+        params.title,
+        params.date,
+        params.startTime ?? "",
+        params.endTime ?? "",
+        params.allDay,
+        params.note
+      )
+    ) as Partial<NativeCalendarInsertResult>;
+    return {
+      available: true,
+      ok: Boolean(parsed.ok),
+      reason: parsed.reason ?? null,
+    };
+  } catch {
+    return { available: true, ok: false, reason: "failed" };
+  }
 }
 
 /** 行程寫入／變更／刪除後統一同步原生提醒與桌面小工具（對齊 docs/02 第 4 節） */

@@ -1800,6 +1800,174 @@ button:focus-visible {
   flex: none;
 }
 
+/* ---------- M6 資料備份、Google 日曆 .ics、關於頁與 PWA 降級提示 ---------- */
+.sr-only-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.m6-card {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 16px;
+  border: 1px solid #d9c39e;
+  background: #fffdf8;
+}
+
+.m6-card.is-ics {
+  border-color: #b8dbd5;
+  background: #f5fbfa;
+}
+
+.backup-error-box {
+  margin-top: 10px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  border: 1px solid #e7b5b0;
+  background: #fdecec;
+  color: var(--red);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.backup-error-title {
+  font-weight: 900;
+  margin-bottom: 4px;
+}
+
+.backup-error-list {
+  margin: 0;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+
+.backup-error-list li + li {
+  margin-top: 2px;
+}
+
+.about-card {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--card);
+}
+
+.about-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px dashed var(--line);
+}
+
+.about-name {
+  font-family: "Noto Serif TC", "PMingLiU", Georgia, serif;
+  font-size: calc(15px * min(var(--fs), 1.15));
+  font-weight: 900;
+  color: var(--ink);
+}
+
+.about-ver {
+  flex: none;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--teal);
+  background: #e7f3f1;
+  border-radius: 999px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+
+.about-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.about-item {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.48;
+}
+
+.about-item dt {
+  font-weight: 700;
+  color: var(--sub);
+  white-space: nowrap;
+}
+
+.about-item dd {
+  margin: 0;
+  color: var(--ink);
+  overflow-wrap: break-word;
+}
+
+.pwa-downgrade-card {
+  margin-top: 12px;
+  padding: 11px 12px;
+  border-radius: 14px;
+  border: 1px solid #e6cb99;
+  background: #fdf4e3;
+  color: #6b420b;
+}
+
+.pwa-downgrade-title {
+  font-size: 13px;
+  font-weight: 900;
+  margin-bottom: 3px;
+}
+
+.pwa-downgrade-desc {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.app-pwa-footer {
+  margin: 4px 12px 10px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--sub);
+}
+
+.editor-footer-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  flex: none;
+}
+
+.editor-footer-actions .editor-submit-btn {
+  margin-top: 0;
+}
+
+.editor-gcal-btn {
+  width: 100%;
+  min-height: 46px;
+  border: 1.5px solid var(--teal);
+  border-radius: 14px;
+  background: #f2faf8;
+  color: var(--teal);
+  font-size: 14.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  padding: 0 12px;
+}
+
 /* 320px 超窄螢幕細節微調，防止特大字體下單字換行與擁擠 */
 @media (max-width: 350px) {
   .app-bar {

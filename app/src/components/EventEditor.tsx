@@ -8,6 +8,8 @@ import {
   validateEventInput,
   type EventFormInput,
 } from "../lib/events";
+import { buildGoogleCalendarWebUrl } from "../lib/ics";
+import { addEventToAndroidCalendar } from "../lib/widgetBridge";
 import type { CalendarEvent, EventCategory, ReminderMinutes } from "../types";
 import { ConfirmDialog } from "./ConfirmDialog";
 
@@ -20,6 +22,7 @@ interface EventEditorProps {
   /** 編輯中的行程；新增模式為 null */
   editingEvent: CalendarEvent | null;
   onSave: (input: EventFormInput, editingId: string | null) => Promise<void>;
+  onShowToast: (message: string) => void;
   onClose: () => void;
 }
 
@@ -58,6 +61,7 @@ export function EventEditor({
   defaultReminderMinutes,
   editingEvent,
   onSave,
+  onShowToast,
   onClose,
 }: EventEditorProps) {
   const [form, setForm] = useState<EventFormInput>(() =>
@@ -97,6 +101,45 @@ export function EventEditor({
     } else {
       onClose();
     }
+  };
+
+  const handleAddToGoogleCalendar = () => {
+    const normalized: EventFormInput = {
+      ...form,
+      title: form.title.trim(),
+      start_time: form.all_day ? null : form.start_time,
+      end_time: form.all_day || !form.end_time?.trim() ? null : form.end_time.trim(),
+      note: form.note.trim(),
+    };
+    const err = validateEventInput(normalized);
+    if (err) {
+      setErrorMsg(err);
+      return;
+    }
+
+    const nativeRes = addEventToAndroidCalendar({
+      title: normalized.title,
+      date: normalized.date,
+      startTime: normalized.start_time,
+      endTime: normalized.end_time,
+      allDay: normalized.all_day,
+      note: normalized.note,
+    });
+    if (nativeRes.available && nativeRes.ok) {
+      onShowToast("已開啟系統日曆，請確認後儲存");
+      return;
+    }
+
+    const url = buildGoogleCalendarWebUrl({
+      title: normalized.title,
+      date: normalized.date,
+      start_time: normalized.start_time,
+      end_time: normalized.end_time,
+      all_day: normalized.all_day ? 1 : 0,
+      note: normalized.note,
+    });
+    window.open(url, "_blank", "noopener,noreferrer");
+    onShowToast("已開啟 Google 日曆新增頁面");
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -327,9 +370,20 @@ export function EventEditor({
             ) : null}
           </div>
 
-          <button type="submit" className="editor-submit-btn" disabled={saving}>
-            {saving ? "儲存中…" : editingEvent ? "儲存變更" : "加到這一天"}
-          </button>
+          <div className="editor-footer-actions">
+            {editingEvent || form.title.trim().length > 0 ? (
+              <button
+                type="button"
+                className="editor-gcal-btn"
+                onClick={handleAddToGoogleCalendar}
+              >
+                加到 Google／系統日曆
+              </button>
+            ) : null}
+            <button type="submit" className="editor-submit-btn" disabled={saving}>
+              {saving ? "儲存中…" : editingEvent ? "儲存變更" : "加到這一天"}
+            </button>
+          </div>
         </form>
       </div>
 

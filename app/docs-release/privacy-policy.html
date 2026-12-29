@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>隱私權政策｜小狸花陪你過日子</title>
+    <style>
+      :root {
+        --bg: #fff8ec;
+        --card: #fffdf8;
+        --line: #e9d7bc;
+        --ink: #3a2a1c;
+        --sub: #6b553f;
+        --teal: #18665b;
+        --teal-bg: #e7f3f1;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 28px 16px 48px;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", "PingFang TC",
+          "Microsoft JhengHei", sans-serif;
+        line-height: 1.7;
+      }
+      main {
+        max-width: 780px;
+        margin: 0 auto;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 22px;
+        padding: 28px 24px;
+        box-shadow: 0 10px 28px rgba(90, 50, 10, 0.08);
+      }
+      header {
+        border-bottom: 1px dashed var(--line);
+        padding-bottom: 16px;
+        margin-bottom: 20px;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 1.65rem;
+        line-height: 1.3;
+      }
+      .badge {
+        display: inline-block;
+        padding: 3px 10px;
+        border-radius: 999px;
+        background: var(--teal-bg);
+        color: var(--teal);
+        font-size: 0.85rem;
+        font-weight: 700;
+      }
+      .meta {
+        margin: 10px 0 0;
+        color: var(--sub);
+        font-size: 0.92rem;
+      }
+      h2 {
+        margin: 26px 0 10px;
+        font-size: 1.2rem;
+        color: var(--teal);
+      }
+      p,
+      li {
+        font-size: 0.98rem;
+      }
+      ul {
+        padding-left: 20px;
+      }
+      .table-wrap {
+        overflow-x: auto;
+        margin: 12px 0;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        min-width: 520px;
+        font-size: 0.92rem;
+      }
+      th,
+      td {
+        border: 1px solid var(--line);
+        padding: 10px 12px;
+        text-align: left;
+        vertical-align: top;
+      }
+      th {
+        background: #faf0de;
+        font-weight: 700;
+      }
+      code {
+        background: #f5ebd8;
+        padding: 1px 6px;
+        border-radius: 6px;
+        font-size: 0.88em;
+      }
+      .highlight {
+        background: #fdf4e3;
+        border: 1px solid #e6cb99;
+        border-radius: 14px;
+        padding: 12px 16px;
+        margin: 14px 0;
+      }
+      a {
+        color: var(--teal);
+      }
+      footer {
+        margin-top: 28px;
+        padding-top: 14px;
+        border-top: 1px dashed var(--line);
+        color: var(--sub);
+        font-size: 0.88rem;
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <span class="badge">免帳號・無廣告・離線優先</span>
+        <h1>《小狸花陪你過日子》隱私權政策</h1>
+        <p class="meta">
+          最後更新日期：2026 年 12 月 29 日｜套件名稱：<code>tw.xiaolihua.calendar</code><br />
+          開發與合作單位：簡門 × 簡簡瑞華（小狸花貓原創角色合作企劃）
+        </p>
+      </header>
+
+      <div class="highlight">
+        <strong>核心承諾：</strong>本應用程式<strong>不收集、不儲存、不分享</strong>您的任何個人資料。所有行程、備註與偏好設定均僅保存在您的手機本機私有資料庫內，不含廣告或行為追蹤 SDK。
+      </div>
+
+      <h2>一、我們處理哪些資料？</h2>
+      <p>
+        您建立的行程、分類、完成紀錄、備註與介面設定，全部僅儲存於您裝置上的 SQLite 本機資料庫。本應用程式不提供帳號註冊或雲端伺服器同步。
+      </p>
+
+      <h2>二、最小必要系統權限</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>權限名稱</th>
+              <th>用途說明</th>
+              <th>請求時機</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>INTERNET</code></td>
+              <td>僅用於透過 HTTPS 連線 Open-Meteo 取得五個預設城市的公開天氣預報。</td>
+              <td>安裝即有</td>
+            </tr>
+            <tr>
+              <td><code>POST_NOTIFICATIONS</code></td>
+              <td>顯示您自行設定的本機行程提醒通知。</td>
+              <td>Android 13+ 首次設定提醒時請求</td>
+            </tr>
+            <tr>
+              <td><code>SCHEDULE_EXACT_ALARM</code></td>
+              <td>於指定時刻準時觸發行程提醒，並於每日 00:05 跨午夜刷新桌面小工具；若關閉則降級為非精確排程。</td>
+              <td>Android 12+ 使用者可於系統設定管理</td>
+            </tr>
+            <tr>
+              <td><code>RECEIVE_BOOT_COMPLETED</code></td>
+              <td>裝置重開機或更新後自動重排未來 30 天提醒與小工具。</td>
+              <td>安裝即有</td>
+            </tr>
+            <tr>
+              <td><code>ACCESS_COARSE_LOCATION</code>（選用）</td>
+              <td>僅於裝置端比對台南／台北／台中／高雄／花蓮五城市最近者，<strong>不索取精確 GPS、不儲存或上傳位置歷史</strong>。</td>
+              <td>僅點選「定位」按鈕時請求；拒絕維持台南</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        本應用程式<strong>絕不會</strong>要求聯絡人、簡訊、相機、麥克風、精確位置（<code>ACCESS_FINE_LOCATION</code>）或外部儲存空間讀寫權限。
+      </p>
+
+      <h2>三、第三方服務：Open-Meteo 天氣 API</h2>
+      <p>
+        本應用程式唯一主動對外連線的服務為
+        <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>
+        （<code>https://api.open-meteo.com</code>，Release 版強制 HTTPS）。連線時僅傳送您所選預設城市之代表座標，不含任何身分識別資訊，並於本機快取以支援離線檢視。
+      </p>
+
+      <h2>四、資料備份與 Google 日曆互通</h2>
+      <ul>
+        <li>
+          <strong>JSON 備份匯出／還原：</strong>匯出檔暫存於 App 私有目錄 <code>files/backups/</code>，透過系統 <code>FileProvider</code> 分享給您指定的位置；匯入驗證完全於裝置本機執行。
+        </li>
+        <li>
+          <strong>Google 日曆輕量互通：</strong>本應用程式<strong>不索取</strong>讀寫日曆權限。<code>.ics</code> 匯出／匯入為標準檔案操作；單筆「加到 Google／系統日曆」透過系統 <code>ACTION_INSERT</code> Intent 開啟您選擇的日曆應用程式（或 Google 日曆網頁版），由您自行確認儲存。
+        </li>
+      </ul>
+
+      <h2>五、農曆與民俗宜忌聲明</h2>
+      <p>
+        本應用程式內建之 1900–2100 農曆、二十四節氣與建除十二神宜忌均於裝置本機計算；其中宜忌內容僅供傳統民俗參考，不構成醫療、法律、財務或重大決策依據。
+      </p>
+
+      <h2>六、資料保存、刪除與兒童隱私</h2>
+      <ul>
+        <li>您可隨時在 App 內刪除行程，或透過系統清除儲存空間／解除安裝完全移除本機資料。</li>
+        <li>已設定 <code>android:allowBackup="false"</code>，避免系統自動備份混淆自家匯出備份。</li>
+        <li>本應用程式為全年齡工具，不收集未滿 13 歲兒童或任何使用者的個人資料。</li>
+      </ul>
+
+      <h2>七、政策修訂與聯絡我們</h2>
+      <p>
+        若未來版本涉及新權限或連網服務，我們會於更新前修訂本頁面。如有任何疑問或建議，歡迎透過 GitHub 專案聯繫：
+      </p>
+      <ul>
+        <li>
+          GitHub 專案與問題回報：
+          <a href="https://github.com/jrh2025/LIHUA-CAT-CALENDAR" target="_blank" rel="noopener noreferrer">
+            https://github.com/jrh2025/LIHUA-CAT-CALENDAR
+          </a>
+        </li>
+        <li>電子郵件聯絡窗口：<em>（請於部署 GitHub Pages 前填入正式客服信箱）</em></li>
+      </ul>
+
+      <footer>© 2026 小狸花陪你過日子（簡門 × 簡簡瑞華）</footer>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,130 @@
+// JSON 備份匯出與嚴格 Schema 校驗單元測試（M6，對齊 docs/02 第 6 節）
+
+import { describe, expect, it } from "vitest";
+import {
+  BACKUP_APP_ID,
+  BACKUP_MAX_BYTES,
+  BACKUP_MAX_EVENTS,
+  BACKUP_SCHEMA_VERSION,
+  buildBackupPayload,
+  formatLocalIso,
+  validateBackupText,
+} from "../src/lib/backup";
+import { DEFAULT_SETTINGS } from "../src/lib/constants";
+import type { CalendarEvent } from "../src/types";
+
+const NOW_MS = Date.parse("2026-12-29T17:00:00+08:00");
+
+const SAMPLE_EVENT: CalendarEvent = {
+  id: "ev-1",
+  title: "小狸花打預防針",
+  date: "2027-01-05",
+  start_time: "09:30",
+  end_time: "10:30",
+  all_day: 0,
+  reminder_minutes: 60,
+  category: "health",
+  note: "記得帶健康手冊",
+  done: 0,
+  recurrence: null,
+  created_at: "2026-12-29T10:00:00+08:00",
+  updated_at: "2026-12-29T10:00:00+08:00",
+};
+
+function makeValidBackupJson(override: Record<string, unknown> = {}): string {
+  const base = buildBackupPayload([SAMPLE_EVENT], DEFAULT_SETTINGS, new Date(NOW_MS - 60_000));
+  return JSON.stringify({ ...base, ...override });
+}
+
+describe("JSON 備份匯出與還原驗證", () => {
+  it("合法備份通過校驗並完整保留行程與設定", () => {
+    const raw = makeValidBackupJson();
+    const res = validateBackupText(raw, undefined, NOW_MS);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.data.events).toHaveLength(1);
+      expect(res.data.events[0].title).toBe("小狸花打預防針");
+      expect(res.data.settings?.weather_city).toBe("台南");
+    }
+  });
+
+  it("formatLocalIso 產生含時區偏移之 ISO 字串", () => {
+    const iso = formatLocalIso(new Date(NOW_MS));
+    expect(iso).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
+  });
+
+  it("拒絕偽造未來匯出時間（如 2100-01-01）", () => {
+    const raw = makeValidBackupJson({ exported_at: "2100-01-01T00:00:00Z" });
+    const res = validateBackupText(raw, undefined, NOW_MS);
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.errors.some((e) => e.includes("晚於目前裝置時間"))).toBe(true);
+    }
+  });
+
+  it("拒絕錯誤 app 識別名稱與過高版本號", () => {
+    const res = validateBackupText(
+      makeValidBackupJson({ app: "other-app", version: BACKUP_SCHEMA_VERSION + 1 }),
+      undefined,
+      NOW_MS
+    );
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.errors.some((e) => e.includes(BACKUP_APP_ID))).toBe(true);
+      expect(res.errors.some((e) => e.includes("高於目前支援版本"))).toBe(true);
+    }
+  });
+
+  it("拒絕超過 10 MB 檔案與超過 10000 筆上限", () => {
+    const overSize = validateBackupText("{}", BACKUP_MAX_BYTES + 1, NOW_MS);
+    expect(overSize.ok).toBe(false);
+    if (!overSize.ok) {
+      expect(overSize.errors[0]).toContain("10 MB");
+    }
+
+    const tooMany = Array.from({ length: BACKUP_MAX_EVENTS + 1 }, (_, i) => ({
+      ...SAMPLE_EVENT,
+      id: `ev-${i}`,
+    }));
+    const overCount = validateBackupText(makeValidBackupJson({ events: tooMany }), undefined, NOW_MS);
+    expect(overCount.ok).toBe(false);
+    if (!overCount.ok) {
+      expect(overCount.errors.some((e) => e.includes("10000"))).toBe(true);
+    }
+  });
+
+  it("拒絕重複 id、非法日期、結束時間早於開始時間、非法分類與提醒", () => {
+    const badEvents = [
+      { ...SAMPLE_EVENT, id: "dup", date: "2026-02-30", end_time: "08:00" },
+      { ...SAMPLE_EVENT, id: "dup", category: "invalid", reminder_minutes: 999 },
+    ];
+    const res = validateBackupText(makeValidBackupJson({ events: badEvents }), undefined, NOW_MS);
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.errors.some((e) => e.includes("日期無效"))).toBe(true);
+      expect(res.errors.some((e) => e.includes("結束時間"))).toBe(true);
+      expect(res.errors.some((e) => e.includes("重複"))).toBe(true);
+      expect(res.errors.some((e) => e.includes("分類"))).toBe(true);
+      expect(res.errors.some((e) => e.includes("reminder_minutes"))).toBe(true);
+    }
+  });
+
+  it("拒絕非法 settings 值", () => {
+    const res = validateBackupText(
+      makeValidBackupJson({
+        settings: {
+          font_size: "huge",
+          week_start: 2,
+          weather_city: "火星",
+          show_yiji: "yes",
+        },
+      }),
+      undefined,
+      NOW_MS
+    );
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.errors.length).toBe(4);
+    }
+  });
+});
