@@ -1,0 +1,149 @@
+{
+  "note": "原型 THEMES 陣列原樣整理；background 對應 assets/backgrounds/month-MM.svg（viewBox 0 0 400 218）",
+  "months": [
+    {
+      "month": 1,
+      "title": "台北101 · 跨年煙火",
+      "episode_ref": "呼應第四集《陪世界倒數》",
+      "sky": [
+        "#1d2a5e",
+        "#5b3a8e"
+      ],
+      "ground": "#141c42",
+      "particles": "煙火火星",
+      "background": "month-01.svg"
+    },
+    {
+      "month": 2,
+      "title": "媽祖廟燈籠 · 走春",
+      "episode_ref": "呼應第二集《走遍台灣媽祖廟》",
+      "sky": [
+        "#f7b267",
+        "#e4572e"
+      ],
+      "ground": "#8c3b1d",
+      "particles": "燈籠光暈",
+      "background": "month-02.svg"
+    },
+    {
+      "month": 3,
+      "title": "櫻花 · 河川",
+      "episode_ref": "",
+      "sky": [
+        "#a8d8ea",
+        "#fde8ef"
+      ],
+      "ground": "#7fb069",
+      "particles": "櫻花瓣",
+      "background": "month-03.svg"
+    },
+    {
+      "month": 4,
+      "title": "山林雲雨 · 清明",
+      "episode_ref": "呼應第三集開場",
+      "sky": [
+        "#7fa8a0",
+        "#dcebe4"
+      ],
+      "ground": "#3f6b5c",
+      "particles": "雨絲",
+      "background": "month-04.svg"
+    },
+    {
+      "month": 5,
+      "title": "追水滴 · 梅雨",
+      "episode_ref": "呼應第三集《追著水滴跑》",
+      "sky": [
+        "#5b8e7d",
+        "#cfe8d8"
+      ],
+      "ground": "#38604f",
+      "particles": "水滴光點",
+      "background": "month-05.svg"
+    },
+    {
+      "month": 6,
+      "title": "端午 · 粽子龍舟",
+      "episode_ref": "",
+      "sky": [
+        "#8ecae6",
+        "#fef3c7"
+      ],
+      "ground": "#2a9d8f",
+      "particles": "水花",
+      "background": "month-06.svg"
+    },
+    {
+      "month": 7,
+      "title": "海邊 · 冰品",
+      "episode_ref": "",
+      "sky": [
+        "#48cae4",
+        "#caf0f8"
+      ],
+      "ground": "#f4d58d",
+      "particles": "陽光/浪花",
+      "background": "month-07.svg"
+    },
+    {
+      "month": 8,
+      "title": "夜市 · 中元",
+      "episode_ref": "",
+      "sky": [
+        "#3a2a5e",
+        "#8e4a7a"
+      ],
+      "ground": "#2a1e42",
+      "particles": "燈籠/蒸氣",
+      "background": "month-08.svg"
+    },
+    {
+      "month": 9,
+      "title": "中秋 · 月亮柚子",
+      "episode_ref": "",
+      "sky": [
+        "#243b6b",
+        "#7a5c9e"
+      ],
+      "ground": "#1a2a4a",
+      "particles": "星光",
+      "background": "month-09.svg"
+    },
+    {
+      "month": 10,
+      "title": "秋楓溫泉",
+      "episode_ref": "",
+      "sky": [
+        "#e5989b",
+        "#ffd6a5"
+      ],
+      "ground": "#9d4e2e",
+      "particles": "楓葉/蒸氣",
+      "background": "month-10.svg"
+    },
+    {
+      "month": 11,
+      "title": "火鍋 · 立冬",
+      "episode_ref": "",
+      "sky": [
+        "#6d6875",
+        "#e8b4a0"
+      ],
+      "ground": "#4a3f4a",
+      "particles": "蒸氣",
+      "background": "month-11.svg"
+    },
+    {
+      "month": 12,
+      "title": "聖誕倒數",
+      "episode_ref": "呼應第四集《陪世界倒數》",
+      "sky": [
+        "#1f4d3a",
+        "#7fb069"
+      ],
+      "ground": "#173a2c",
+      "particles": "雪花",
+      "background": "month-12.svg"
+    }
+  ]
+}

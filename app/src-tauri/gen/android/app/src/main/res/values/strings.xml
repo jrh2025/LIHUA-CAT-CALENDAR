@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">"小狸花陪你過日子"</string>
+    <string name="main_activity_title">"小狸花陪你過日子"</string>
+    <string name="widget_description">顯示今天日期與小狸花行程（M5 SQLite 驗證小工具）</string>
+</resources>

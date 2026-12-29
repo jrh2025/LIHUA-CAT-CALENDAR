@@ -1,0 +1,369 @@
+// SQLite 資料存取層（唯一寫入入口）
+// 在 Tauri 環境使用 @tauri-apps/plugin-sql（WAL 模式、user_version 遷移）；
+// 在純網頁／PWA 預覽環境自動退回 localStorage 實作相同非同步介面。
+
+import Database from "@tauri-apps/plugin-sql";
+import type {
+  AppSettings,
+  CalendarEvent,
+  DayEventCount,
+  HolidayRecord,
+  HolidayType,
+} from "../types";
+import { DEFAULT_SETTINGS, SQLITE_DB_NAME } from "./constants";
+import { getBundledHolidays } from "./holidays";
+
+/** 判斷目前是否執行於 Tauri 原生容器環境 */
+export function isTauriRuntime(): boolean {
+  return typeof window !== "undefined" && Boolean(window.__TAURI_INTERNALS__);
+}
+
+/** 目前 SQLite Schema 版本 */
+const SCHEMA_VERSION = 1;
+
+/** Web/PWA 預覽模式使用的 localStorage 命名空間前綴 */
+const LS_SETTINGS_KEY = "xiaolihua_v1_settings";
+const LS_EVENTS_KEY = "xiaolihua_v1_events";
+const LS_HOLIDAYS_KEY = "xiaolihua_v1_holidays";
+
+let sqliteDb: Database | null = null;
+let initPromise: Promise<void> | null = null;
+
+/** 執行 Schema 遷移（對齊 docs/02-架構設計.md 第 2.1 節） */
+async function runMigrations(db: Database): Promise<void> {
+  await db.execute("PRAGMA journal_mode = WAL;");
+  await db.execute("PRAGMA foreign_keys = ON;");
+
+  const versionRows = await db.select<{ user_version: number }[]>("PRAGMA user_version;");
+  const currentVersion = versionRows[0]?.user_version ?? 0;
+
+  if (currentVersion < 1) {
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS events (
+        id               TEXT PRIMARY KEY,
+        title            TEXT NOT NULL,
+        date             TEXT NOT NULL,
+        start_time       TEXT,
+        end_time         TEXT,
+        all_day          INTEGER NOT NULL DEFAULT 0,
+        reminder_minutes INTEGER,
+        category         TEXT NOT NULL DEFAULT 'other',
+        note             TEXT NOT NULL DEFAULT '',
+        done             INTEGER NOT NULL DEFAULT 0,
+        recurrence       TEXT,
+        created_at       TEXT NOT NULL,
+        updated_at       TEXT NOT NULL
+      );
+    `);
+    await db.execute("CREATE INDEX IF NOT EXISTS idx_events_date ON events(date);");
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS settings (
+        key   TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+    `);
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS holidays (
+        date       TEXT PRIMARY KEY,
+        name       TEXT NOT NULL,
+        type       TEXT NOT NULL,
+        is_holiday INTEGER NOT NULL DEFAULT 1
+      );
+    `);
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS weather_cache (
+        city       TEXT PRIMARY KEY,
+        payload    TEXT NOT NULL,
+        fetched_at TEXT NOT NULL
+      );
+    `);
+    await db.execute(`PRAGMA user_version = ${SCHEMA_VERSION};`);
+  }
+}
+
+/** 寫入預設設定（僅補齊缺少的鍵值，不覆蓋使用者設定） */
+async function seedDefaultSettings(db: Database): Promise<void> {
+  const entries = Object.entries(DEFAULT_SETTINGS) as [
+    keyof AppSettings,
+    AppSettings[keyof AppSettings],
+  ][];
+  for (const [key, value] of entries) {
+    await db.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?);", [
+      key,
+      JSON.stringify(value),
+    ]);
+  }
+}
+
+/** 首次啟動匯入內建年度假日表（INSERT OR IGNORE 保留後續更新） */
+async function seedBundledHolidays(db: Database): Promise<void> {
+  const bundled = getBundledHolidays();
+  for (const h of bundled) {
+    await db.execute(
+      "INSERT OR IGNORE INTO holidays (date, name, type, is_holiday) VALUES (?, ?, ?, ?);",
+      [h.date, h.name, h.type, h.is_holiday]
+    );
+  }
+}
+
+function readLocalJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeLocalJson<T>(key: string, value: T): void {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // 預覽模式儲存空間受限時靜默忽略
+  }
+}
+
+/** 初始化資料庫（幂等設計，可重複呼叫） */
+export async function initDatabase(): Promise<void> {
+  if (!initPromise) {
+    initPromise = (async () => {
+      if (isTauriRuntime()) {
+        const db = await Database.load(SQLITE_DB_NAME);
+        await runMigrations(db);
+        await seedDefaultSettings(db);
+        await seedBundledHolidays(db);
+        sqliteDb = db;
+      } else {
+        // Web/PWA 預覽模式初始化
+        const savedSettings = readLocalJson<Partial<AppSettings>>(LS_SETTINGS_KEY, {});
+        writeLocalJson<AppSettings>(LS_SETTINGS_KEY, { ...DEFAULT_SETTINGS, ...savedSettings });
+
+        const savedHolidays = readLocalJson<HolidayRecord[] | null>(LS_HOLIDAYS_KEY, null);
+        if (!savedHolidays || savedHolidays.length === 0) {
+          writeLocalJson<HolidayRecord[]>(LS_HOLIDAYS_KEY, getBundledHolidays());
+        }
+
+        const savedEvents = readLocalJson<CalendarEvent[] | null>(LS_EVENTS_KEY, null);
+        if (!savedEvents) {
+          writeLocalJson<CalendarEvent[]>(LS_EVENTS_KEY, []);
+        }
+      }
+    })().catch((err) => {
+      // 初始化失敗時允許重試
+      initPromise = null;
+      throw err;
+    });
+  }
+  return initPromise;
+}
+
+/** 讀取全部設定（合併預設值確保新型別欄位完整） */
+export async function getSettings(): Promise<AppSettings> {
+  await initDatabase();
+  if (sqliteDb) {
+    const rows = await sqliteDb.select<{ key: string; value: string }[]>(
+      "SELECT key, value FROM settings;"
+    );
+    const merged: Record<string, unknown> = { ...DEFAULT_SETTINGS };
+    for (const row of rows) {
+      try {
+        merged[row.key] = JSON.parse(row.value);
+      } catch {
+        // 單筆 JSON 損壞時保留預設值
+      }
+    }
+    return merged as unknown as AppSettings;
+  }
+  const saved = readLocalJson<Partial<AppSettings>>(LS_SETTINGS_KEY, {});
+  return { ...DEFAULT_SETTINGS, ...saved };
+}
+
+/** 更新單筆設定值 */
+export async function updateSetting<K extends keyof AppSettings>(
+  key: K,
+  value: AppSettings[K]
+): Promise<void> {
+  await initDatabase();
+  if (sqliteDb) {
+    await sqliteDb.execute(
+      "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
+      [key, JSON.stringify(value)]
+    );
+    return;
+  }
+  const current = readLocalJson<AppSettings>(LS_SETTINGS_KEY, { ...DEFAULT_SETTINGS });
+  current[key] = value;
+  writeLocalJson(LS_SETTINGS_KEY, current);
+}
+
+/** 讀取所有假日資料為 Map（以 YYYY-MM-DD 為鍵） */
+export async function getHolidayMap(): Promise<Map<string, HolidayRecord>> {
+  await initDatabase();
+  const map = new Map<string, HolidayRecord>();
+  if (sqliteDb) {
+    const rows = await sqliteDb.select<
+      { date: string; name: string; type: string; is_holiday: number }[]
+    >("SELECT date, name, type, is_holiday FROM holidays;");
+    for (const r of rows) {
+      map.set(r.date, {
+        date: r.date,
+        name: r.name,
+        type: r.type as HolidayType,
+        is_holiday: r.is_holiday,
+      });
+    }
+    return map;
+  }
+  const rows = readLocalJson<HolidayRecord[]>(LS_HOLIDAYS_KEY, getBundledHolidays());
+  for (const r of rows) {
+    map.set(r.date, r);
+  }
+  return map;
+}
+
+/** 查詢日期區間內的每日行程數與是否全數完成（供月曆格肉球點使用） */
+export async function getEventCountsByRange(
+  startDate: string,
+  endDate: string
+): Promise<Map<string, DayEventCount>> {
+  await initDatabase();
+  const map = new Map<string, DayEventCount>();
+  if (sqliteDb) {
+    const rows = await sqliteDb.select<
+      { date: string; total: number; done_count: number }[]
+    >(
+      `SELECT date, COUNT(*) AS total, SUM(CASE WHEN done = 1 THEN 1 ELSE 0 END) AS done_count
+       FROM events
+       WHERE date BETWEEN ? AND ?
+       GROUP BY date;`,
+      [startDate, endDate]
+    );
+    for (const r of rows) {
+      map.set(r.date, {
+        total: r.total,
+        allDone: r.total > 0 && r.done_count === r.total,
+      });
+    }
+    return map;
+  }
+  const all = readLocalJson<CalendarEvent[]>(LS_EVENTS_KEY, []);
+  const acc = new Map<string, { total: number; done: number }>();
+  for (const ev of all) {
+    if (ev.date < startDate || ev.date > endDate) continue;
+    const prev = acc.get(ev.date) ?? { total: 0, done: 0 };
+    prev.total += 1;
+    if (ev.done === 1) prev.done += 1;
+    acc.set(ev.date, prev);
+  }
+  for (const [date, v] of acc) {
+    map.set(date, { total: v.total, allDone: v.total > 0 && v.done === v.total });
+  }
+  return map;
+}
+
+/** 查詢單日行程列表（依 all_day DESC, start_time ASC 排序，對齊 docs/02 第 2.2 節） */
+export async function getEventsByDate(dateKey: string): Promise<CalendarEvent[]> {
+  await initDatabase();
+  if (sqliteDb) {
+    return sqliteDb.select<CalendarEvent[]>(
+      `SELECT id, title, date, start_time, end_time, all_day, reminder_minutes,
+              category, note, done, recurrence, created_at, updated_at
+       FROM events
+       WHERE date = ?
+       ORDER BY all_day DESC, COALESCE(start_time, '') ASC, created_at ASC;`,
+      [dateKey]
+    );
+  }
+  const all = readLocalJson<CalendarEvent[]>(LS_EVENTS_KEY, []);
+  return all
+    .filter((ev) => ev.date === dateKey)
+    .sort((a, b) => {
+      if (a.all_day !== b.all_day) return b.all_day - a.all_day;
+      const ta = a.start_time ?? "";
+      const tb = b.start_time ?? "";
+      if (ta !== tb) return ta.localeCompare(tb);
+      return a.created_at.localeCompare(b.created_at);
+    });
+}
+
+/** 將 WAL 變更刷回主資料庫檔，確保原生 Kotlin Widget 唯讀開啟時能即時看到最新資料 */
+export async function checkpointWal(): Promise<void> {
+  await initDatabase();
+  if (!sqliteDb) return;
+  try {
+    await sqliteDb.execute("PRAGMA wal_checkpoint(PASSIVE);");
+  } catch {
+    // 若非 WAL 或忙碌中不阻擋主流程
+  }
+}
+
+/** 新增一筆 M5 Spike 測試行程至 events 表並刷寫 WAL */
+export async function insertSpikeTestEvent(
+  dateKey: string,
+  title = "小狸花小工具測試行程"
+): Promise<CalendarEvent> {
+  await initDatabase();
+  const nowIso = new Date().toISOString();
+  const event: CalendarEvent = {
+    id: `spike-${Date.now()}`,
+    title,
+    date: dateKey,
+    start_time: "09:30",
+    end_time: "10:30",
+    all_day: 0,
+    reminder_minutes: null,
+    category: "other",
+    note: "M5 Widget SQLite 前置驗證測試資料",
+    done: 0,
+    recurrence: null,
+    created_at: nowIso,
+    updated_at: nowIso,
+  };
+
+  if (sqliteDb) {
+    await sqliteDb.execute(
+      `INSERT INTO events (
+         id, title, date, start_time, end_time, all_day, reminder_minutes,
+         category, note, done, recurrence, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+      [
+        event.id,
+        event.title,
+        event.date,
+        event.start_time,
+        event.end_time,
+        event.all_day,
+        event.reminder_minutes,
+        event.category,
+        event.note,
+        event.done,
+        event.recurrence,
+        event.created_at,
+        event.updated_at,
+      ]
+    );
+    await checkpointWal();
+    return event;
+  }
+
+  const all = readLocalJson<CalendarEvent[]>(LS_EVENTS_KEY, []);
+  all.push(event);
+  writeLocalJson(LS_EVENTS_KEY, all);
+  return event;
+}
+
+/** 刪除所有 M5 Spike 測試行程（id 以 spike- 開頭），回傳刪除筆數 */
+export async function deleteSpikeTestEvents(): Promise<number> {
+  await initDatabase();
+  if (sqliteDb) {
+    const res = await sqliteDb.execute("DELETE FROM events WHERE id LIKE 'spike-%';");
+    await checkpointWal();
+    return res.rowsAffected ?? 0;
+  }
+  const all = readLocalJson<CalendarEvent[]>(LS_EVENTS_KEY, []);
+  const remaining = all.filter((ev) => !ev.id.startsWith("spike-"));
+  const removed = all.length - remaining.length;
+  writeLocalJson(LS_EVENTS_KEY, remaining);
+  return removed;
+}

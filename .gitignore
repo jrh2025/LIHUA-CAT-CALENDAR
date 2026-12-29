@@ -1,0 +1,23 @@
+# 相依套件
+node_modules/
+app/node_modules/
+
+# 建置產物
+app/dist/
+app/src-tauri/target/
+app/src-tauri/gen/android/app/build/
+app/src-tauri/gen/android/app/src/main/jniLibs/
+app/src-tauri/gen/android/build/
+app/src-tauri/gen/android/.gradle/
+*.apk
+*.aab
+*.keystore
+*.jks
+local.properties
+
+# 暫存與系統檔
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+temp-icon-*.png
