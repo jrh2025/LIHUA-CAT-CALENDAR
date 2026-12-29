@@ -1,21 +1,16 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# 《小狸花陪你過日子》Release R8／ProGuard 保留規則
+# 保留 WebView JavascriptInterface 與原生接收器／小工具類別，避免混淆或裁切
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+-keepattributes JavascriptInterface
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keep class tw.xiaolihua.calendar.XiaolihuaJsBridge { *; }
+-keep class tw.xiaolihua.calendar.MainActivity { *; }
+-keep class tw.xiaolihua.calendar.CalendarIntentHelper { *; }
+-keep class tw.xiaolihua.calendar.widget.** { *; }
+-keep class tw.xiaolihua.calendar.reminder.** { *; }
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
-
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# 保留行號以利 Play Console 崩潰堆疊還原
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile

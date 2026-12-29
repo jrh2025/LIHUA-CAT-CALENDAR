@@ -11,9 +11,13 @@ app/src-tauri/gen/android/build/
 app/src-tauri/gen/android/.gradle/
 *.apk
 *.aab
+# 【機密／切勿上傳 GitHub】簽章私鑰與大型送審產物（已忽略，絕不進版控）
 *.keystore
 *.jks
 local.properties
+keystore.properties
+play-signing/
+play-release-artifacts/
 
 # 暫存與系統檔
 .DS_Store

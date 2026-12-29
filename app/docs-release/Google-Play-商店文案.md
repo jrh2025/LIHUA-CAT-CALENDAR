@@ -9,6 +9,8 @@
 - **套件名稱（Package Name）**：`tw.xiaolihua.calendar`
 - **類別**：生產力 / 生活品味
 - **目標年齡與分級**：全年齡（免費、無廣告、無內購）
+- **開發者聯絡信箱**：`jrh2005@gmail.com`
+- **隱私權政策網址（HTTPS）**：https://jrh2025.github.io/LIHUA-CAT-CALENDAR/privacy-policy.html
 
 ## 二、簡短說明（上限 80 字）
 
