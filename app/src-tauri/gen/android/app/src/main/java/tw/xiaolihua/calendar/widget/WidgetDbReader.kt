@@ -5,11 +5,36 @@ import android.database.sqlite.SQLiteDatabase
 import android.os.Build
 import java.io.File
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
+
+/** 單筆小工具行程項目（M5 完整版 4×2 顯示與個別點擊用） */
+data class WidgetEventItem(
+    val id: String,
+    val date: String,
+    val startTime: String?,
+    val allDay: Boolean,
+    val title: String
+)
+
+/** 小工具精簡天氣摘要（讀取 weather_cache） */
+data class WidgetWeatherSummary(
+    val city: String,
+    val temp: Double,
+    val code: Int
+)
+
+/** 今日國定假日或紀念日資訊（讀取 holidays 表） */
+data class WidgetHolidayInfo(
+    val name: String,
+    val type: String,
+    val isHoliday: Boolean
+)
 
 /**
- * Widget 讀取 SQLite 資料庫的快照結果（M5 前置 Spike 驗證用）
+ * Widget 讀取 SQLite 資料庫的完整快照結果（保留 M5 前置 Spike 診斷欄位）
  */
 data class WidgetSnapshot(
     val dbExists: Boolean,
@@ -20,20 +45,38 @@ data class WidgetSnapshot(
     val nextEventTime: String?,
     val nextEventAllDay: Boolean,
     val statusMessage: String,
-    val error: String?
+    val error: String?,
+    val upcomingEvents: List<WidgetEventItem> = emptyList(),
+    val todayHoliday: WidgetHolidayInfo? = null,
+    val weather: WidgetWeatherSummary? = null
 )
 
 /**
- * 原生 Kotlin 端 SQLite 唯讀讀取器
+ * 原生 Kotlin 端 SQLite 唯讀讀取器（M5 完整版）
  * 依 tauri-plugin-sql 2.7.0 與 Tauri PathPlugin.kt 實作，Android（API 24+）實際資料庫位於
  * File(context.dataDir, "xiaolihua.db")。
  */
 object WidgetDbReader {
     private const val DB_FILE_NAME = "xiaolihua.db"
+    const val DEFAULT_CITY = "台南"
+    const val COLD_TEMP_THRESHOLD_C = 12.0
+
+    private val CURRENT_BLOCK_REGEX = Regex("\"current\"\\s*:\\s*\\{([^}]*)\\}")
+    private val TEMP_REGEX = Regex("\"temp\"\\s*:\\s*(-?\\d+(?:\\.\\d+)?)")
+    private val CODE_REGEX = Regex("\"code\"\\s*:\\s*(-?\\d+)")
 
     /** 取得目前本地日期字串（YYYY-MM-DD） */
     fun currentDateKey(now: Date = Date()): String {
         return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(now)
+    }
+
+    /** 取得明日日期字串（YYYY-MM-DD），供行程顯示「明天」判斷 */
+    fun tomorrowDateKey(now: Date = Date()): String {
+        val cal = Calendar.getInstance().apply {
+            time = now
+            add(Calendar.DAY_OF_YEAR, 1)
+        }
+        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
     }
 
     /** 依序檢查可能的 SQLite 存放路徑，預設回傳 File(context.dataDir, "xiaolihua.db") */
@@ -51,7 +94,14 @@ object WidgetDbReader {
         return candidates.firstOrNull { it.exists() } ?: candidates.first()
     }
 
-    /** 以唯讀模式開啟 SQLite 並讀取未完成行程數與最近一筆行程 */
+    private fun hasTable(db: SQLiteDatabase, tableName: String): Boolean {
+        return db.rawQuery(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
+            arrayOf(tableName)
+        ).use { cursor -> cursor.moveToFirst() }
+    }
+
+    /** 以唯讀模式開啟 SQLite，讀取最多 3 筆未來未完成行程、今日假日與天氣快取 */
     fun readSnapshot(context: Context, todayKey: String = currentDateKey()): WidgetSnapshot {
         val dbFile = resolveDbFile(context)
         if (!dbFile.exists()) {
@@ -74,13 +124,7 @@ object WidgetDbReader {
                 null,
                 SQLiteDatabase.OPEN_READONLY
             ).use { db ->
-                // 確認 events 資料表是否已由前端建立
-                val tableExists = db.rawQuery(
-                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'events' LIMIT 1",
-                    null
-                ).use { cursor -> cursor.moveToFirst() }
-
-                if (!tableExists) {
+                if (!hasTable(db, "events")) {
                     return@use WidgetSnapshot(
                         dbExists = true,
                         dbPath = dbFile.absolutePath,
@@ -102,32 +146,39 @@ object WidgetDbReader {
                     if (cursor.moveToFirst()) cursor.getInt(0) else 0
                 }
 
-                // 優先查詢今天（含）以後第一筆未完成行程
-                var title: String? = null
-                var date: String? = null
-                var startTime: String? = null
-                var allDay = false
-
+                // 查詢今天（含）以後最多 3 筆未完成行程
+                val upcoming = mutableListOf<WidgetEventItem>()
                 db.rawQuery(
                     """
-                    SELECT date, start_time, all_day, title
+                    SELECT id, date, start_time, all_day, title
                     FROM events
                     WHERE done = 0 AND date >= ?
                     ORDER BY date ASC, all_day DESC, COALESCE(start_time, '') ASC
-                    LIMIT 1
+                    LIMIT 3
                     """.trimIndent(),
                     arrayOf(todayKey)
                 ).use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        date = cursor.getString(0)
-                        startTime = if (cursor.isNull(1)) null else cursor.getString(1)
-                        allDay = cursor.getInt(2) == 1
-                        title = cursor.getString(3)
+                    while (cursor.moveToNext()) {
+                        upcoming.add(
+                            WidgetEventItem(
+                                id = cursor.getString(0),
+                                date = cursor.getString(1),
+                                startTime = if (cursor.isNull(2)) null else cursor.getString(2),
+                                allDay = cursor.getInt(3) == 1,
+                                title = cursor.getString(4)
+                            )
+                        )
                     }
                 }
 
-                // 若未來無未完成行程，fallback 查最近更新的一筆紀錄以驗證讀寫通路
-                if (title == null) {
+                val firstUpcoming = upcoming.firstOrNull()
+                // 若未來無未完成行程，診斷欄位 fallback 查最近更新的一筆紀錄以利驗證讀寫通路
+                var diagTitle = firstUpcoming?.title
+                var diagDate = firstUpcoming?.date
+                var diagTime = firstUpcoming?.startTime
+                var diagAllDay = firstUpcoming?.allDay ?: false
+
+                if (diagTitle == null) {
                     db.rawQuery(
                         """
                         SELECT date, start_time, all_day, title
@@ -138,24 +189,71 @@ object WidgetDbReader {
                         null
                     ).use { cursor ->
                         if (cursor.moveToFirst()) {
-                            date = cursor.getString(0)
-                            startTime = if (cursor.isNull(1)) null else cursor.getString(1)
-                            allDay = cursor.getInt(2) == 1
-                            title = cursor.getString(3)
+                            diagDate = cursor.getString(0)
+                            diagTime = if (cursor.isNull(1)) null else cursor.getString(1)
+                            diagAllDay = cursor.getInt(2) == 1
+                            diagTitle = cursor.getString(3)
                         }
                     }
                 }
+
+                // 查詢今日假日資訊
+                val todayHoliday = if (hasTable(db, "holidays")) {
+                    db.rawQuery(
+                        "SELECT name, type, is_holiday FROM holidays WHERE date = ? LIMIT 1",
+                        arrayOf(todayKey)
+                    ).use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            WidgetHolidayInfo(
+                                name = cursor.getString(0),
+                                type = cursor.getString(1),
+                                isHoliday = cursor.getInt(2) == 1
+                            )
+                        } else null
+                    }
+                } else null
+
+                // 查詢設定的預設城市並讀取天氣快取
+                var weatherCity = DEFAULT_CITY
+                if (hasTable(db, "settings")) {
+                    db.rawQuery(
+                        "SELECT value FROM settings WHERE key = 'weather_city' LIMIT 1",
+                        null
+                    ).use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val raw = cursor.getString(0)?.trim().orEmpty()
+                            val unquoted = raw.removeSurrounding("\"").trim()
+                            if (unquoted.isNotEmpty()) {
+                                weatherCity = unquoted
+                            }
+                        }
+                    }
+                }
+
+                val weather = if (hasTable(db, "weather_cache")) {
+                    db.rawQuery(
+                        "SELECT payload FROM weather_cache WHERE city = ? LIMIT 1",
+                        arrayOf(weatherCity)
+                    ).use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            parseWeatherSummary(weatherCity, cursor.getString(0))
+                        } else null
+                    }
+                } else null
 
                 WidgetSnapshot(
                     dbExists = true,
                     dbPath = dbFile.absolutePath,
                     eventCount = count,
-                    nextEventTitle = title,
-                    nextEventDate = date,
-                    nextEventTime = startTime,
-                    nextEventAllDay = allDay,
+                    nextEventTitle = diagTitle,
+                    nextEventDate = diagDate,
+                    nextEventTime = diagTime,
+                    nextEventAllDay = diagAllDay,
                     statusMessage = "SQLite 正常・未完成 $count 筆",
-                    error = null
+                    error = null,
+                    upcomingEvents = upcoming,
+                    todayHoliday = todayHoliday,
+                    weather = weather
                 )
             }
         } catch (ex: Exception) {
@@ -173,7 +271,80 @@ object WidgetDbReader {
         }
     }
 
-    /** 格式化單行行程顯示文字（供 RemoteViews 與單元測試共用） */
+    /**
+     * 解析 weather_cache.payload 內之 parsed JSON（純 Kotlin，不依賴 org.json 以利 JVM 單元測試）
+     * 格式範例：{"city":"台南","current":{"temp":23.6,"apparentTemp":23.2,"humidity":61,"code":1,"windSpeed":15.7},"daily":[...]}
+     */
+    fun parseWeatherSummary(city: String, payloadJson: String?): WidgetWeatherSummary? {
+        if (payloadJson.isNullOrBlank()) return null
+        val currentMatch = CURRENT_BLOCK_REGEX.find(payloadJson) ?: return null
+        val block = currentMatch.groupValues[1]
+        val temp = TEMP_REGEX.find(block)?.groupValues?.get(1)?.toDoubleOrNull() ?: return null
+        val code = CODE_REGEX.find(block)?.groupValues?.get(1)?.toIntOrNull() ?: return null
+        return WidgetWeatherSummary(city = city, temp = temp, code = code)
+    }
+
+    /**
+     * 依天氣挑選小工具貓咪姿勢資源鍵（與 M4 冷天閾值 12°C 對齊）
+     * 回傳：roll（縮成一團）、stretch（曬太陽伸懶腰）、jump（雪花跳跳）、sit（一般坐姿）
+     */
+    fun selectWidgetCatKey(weather: WidgetWeatherSummary?): String {
+        if (weather == null) return "sit"
+        if (weather.temp <= COLD_TEMP_THRESHOLD_C) return "roll"
+        return when (weather.code) {
+            0, 1 -> "stretch"
+            in 71..77, 85, 86 -> "jump"
+            else -> "sit"
+        }
+    }
+
+    /** WMO 代碼轉簡短繁中天氣文字 */
+    fun weatherLabelForCode(code: Int): String {
+        return when (code) {
+            0 -> "晴天"
+            1 -> "晴時多雲"
+            2 -> "多雲"
+            3 -> "陰天"
+            45, 48 -> "有霧"
+            in 51..57 -> "毛毛雨"
+            in 61..67 -> "下雨"
+            in 71..77 -> "下雪"
+            in 80..82 -> "陣雨"
+            85, 86 -> "陣雪"
+            in 95..99 -> "雷雨"
+            else -> "多雲"
+        }
+    }
+
+    /** 格式化小工具精簡天氣標籤（例：「台南 24°」） */
+    fun formatWeatherChip(weather: WidgetWeatherSummary?): String? {
+        if (weather == null) return null
+        return "${weather.city} ${weather.temp.roundToInt()}°"
+    }
+
+    /** 格式化單列行程的時間前綴（例：「今天 09:30」、「明天 全天」、「1/5 14:00」） */
+    fun formatEventShortWhen(
+        date: String,
+        time: String?,
+        allDay: Boolean,
+        todayKey: String,
+        tomorrowKey: String
+    ): String {
+        val datePart = when {
+            date == todayKey -> "今天"
+            date == tomorrowKey -> "明天"
+            date.length >= 10 -> {
+                val month = date.substring(5, 7).trimStart('0').ifEmpty { "0" }
+                val day = date.substring(8, 10).trimStart('0').ifEmpty { "0" }
+                "$month/$day"
+            }
+            else -> date
+        }
+        val timePart = if (allDay || time.isNullOrBlank()) "全天" else time
+        return "$datePart $timePart"
+    }
+
+    /** 格式化單行行程顯示文字（供診斷與單元測試共用） */
     fun formatEventLine(
         date: String,
         time: String?,
@@ -234,6 +405,8 @@ object WidgetDbReader {
             "\"nextEventDate\":${jsonStr(snapshot.nextEventDate)}",
             "\"nextEventTime\":${jsonStr(snapshot.nextEventTime)}",
             "\"nextEventAllDay\":${snapshot.nextEventAllDay}",
+            "\"upcomingCount\":${snapshot.upcomingEvents.size}",
+            "\"weatherChip\":${jsonStr(formatWeatherChip(snapshot.weather))}",
             "\"statusMessage\":${jsonStr(snapshot.statusMessage)}",
             "\"error\":${jsonStr(snapshot.error)}"
         )

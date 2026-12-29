@@ -6,95 +6,293 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.util.SizeF
+import android.view.View
 import android.widget.RemoteViews
 import tw.xiaolihua.calendar.MainActivity
 import tw.xiaolihua.calendar.R
+import tw.xiaolihua.calendar.reminder.ReminderScheduler
 import java.util.Calendar
+import java.util.Date
 
 /**
- * 《小狸花陪你過日子》桌面小工具（M5 SQLite 讀取前置 Spike）
+ * 《小狸花陪你過日子》4×2 桌面小工具（M5 完整版）
+ * 顯示今日國曆、農曆、假日標籤、天氣貓咪、精簡天氣膠囊與最多 3 筆可個別點擊的未來行程。
+ * 支援 API 31+ 響應式縮放切換 2×2／4×2，以及 API < 31 依尺寸選項切換。
  */
 class LihuaWidgetProvider : AppWidgetProvider() {
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        WidgetMidnightScheduler.scheduleNext(context)
+    }
+
     override fun onUpdate(
         context: Context,
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
-        val snapshot = WidgetDbReader.readSnapshot(context)
-        val todayKey = WidgetDbReader.currentDateKey()
+        val now = Date()
+        val snapshot = WidgetDbReader.readSnapshot(context, WidgetDbReader.currentDateKey(now))
         for (appWidgetId in appWidgetIds) {
-            val views = buildRemoteViews(context, snapshot, todayKey)
+            val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
+            val views = buildResponsiveViews(
+                context = context,
+                appWidgetId = appWidgetId,
+                snapshot = snapshot,
+                now = now,
+                options = options,
+                defaultIsWide = true
+            )
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
+        WidgetMidnightScheduler.scheduleNext(context, now.time)
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        val now = Date()
+        val snapshot = WidgetDbReader.readSnapshot(context, WidgetDbReader.currentDateKey(now))
+        val views = buildResponsiveViews(
+            context = context,
+            appWidgetId = appWidgetId,
+            snapshot = snapshot,
+            now = now,
+            options = newOptions,
+            defaultIsWide = true
+        )
+        appWidgetManager.updateAppWidget(appWidgetId, views)
     }
 
     companion object {
         private val WEEK_NAMES = arrayOf("日", "一", "二", "三", "四", "五", "六")
+        private const val WIDE_THRESHOLD_DP = 210
 
-        /** 主動觸發所有已放置的小工具實例重新繪製，回傳更新數量 */
+        /** 相容舊呼叫入口：更新所有 2×2 與 4×2 桌面小工具實例 */
         fun triggerUpdate(context: Context): Int {
-            val manager = AppWidgetManager.getInstance(context)
-            val component = ComponentName(context, LihuaWidgetProvider::class.java)
-            val ids = manager.getAppWidgetIds(component)
-            if (ids.isNotEmpty()) {
-                val snapshot = WidgetDbReader.readSnapshot(context)
-                val todayKey = WidgetDbReader.currentDateKey()
-                for (id in ids) {
-                    manager.updateAppWidget(id, buildRemoteViews(context, snapshot, todayKey))
-                }
-            }
-            return ids.size
+            return triggerAllUpdates(context)
         }
 
-        private fun buildRemoteViews(
+        /** 主動觸發所有已放置的 2×2 與 4×2 小工具實例重新繪製，回傳總更新數量 */
+        fun triggerAllUpdates(context: Context): Int {
+            val manager = AppWidgetManager.getInstance(context)
+            val now = Date()
+            val todayKey = WidgetDbReader.currentDateKey(now)
+            val wideIds = manager.getAppWidgetIds(
+                ComponentName(context, LihuaWidgetProvider::class.java)
+            )
+            val smallIds = manager.getAppWidgetIds(
+                ComponentName(context, LihuaSmallWidgetProvider::class.java)
+            )
+            if (wideIds.isEmpty() && smallIds.isEmpty()) {
+                return 0
+            }
+
+            val snapshot = WidgetDbReader.readSnapshot(context, todayKey)
+            for (id in wideIds) {
+                val options = manager.getAppWidgetOptions(id)
+                manager.updateAppWidget(
+                    id,
+                    buildResponsiveViews(context, id, snapshot, now, options, defaultIsWide = true)
+                )
+            }
+            for (id in smallIds) {
+                val options = manager.getAppWidgetOptions(id)
+                manager.updateAppWidget(
+                    id,
+                    buildResponsiveViews(context, id, snapshot, now, options, defaultIsWide = false)
+                )
+            }
+            return wideIds.size + smallIds.size
+        }
+
+        /** 依 API 等級與目前寬度建立響應式 RemoteViews */
+        fun buildResponsiveViews(
             context: Context,
+            appWidgetId: Int,
             snapshot: WidgetSnapshot,
-            todayKey: String
+            now: Date,
+            options: Bundle?,
+            defaultIsWide: Boolean
+        ): RemoteViews {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val smallViews = buildSmallViews(context, appWidgetId, snapshot, now)
+                val wideViews = buildWideViews(context, appWidgetId, snapshot, now)
+                RemoteViews(
+                    mapOf(
+                        SizeF(110f, 110f) to smallViews,
+                        SizeF(230f, 110f) to wideViews
+                    )
+                )
+            } else {
+                val minWidth = options?.getInt(
+                    AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,
+                    if (defaultIsWide) 250 else 110
+                ) ?: if (defaultIsWide) 250 else 110
+                if (minWidth >= WIDE_THRESHOLD_DP) {
+                    buildWideViews(context, appWidgetId, snapshot, now)
+                } else {
+                    buildSmallViews(context, appWidgetId, snapshot, now)
+                }
+            }
+        }
+
+        /** 建立 2×2 緊湊版面 */
+        fun buildSmallViews(
+            context: Context,
+            appWidgetId: Int,
+            snapshot: WidgetSnapshot,
+            now: Date
+        ): RemoteViews {
+            val views = RemoteViews(context.packageName, R.layout.widget_lihua_2x2)
+            val todayKey = WidgetDbReader.currentDateKey(now)
+            bindDateHeaderAndCat(views, snapshot, now)
+            views.setOnClickPendingIntent(
+                R.id.widget_root,
+                createLaunchPendingIntent(context, appWidgetId * 16, todayKey)
+            )
+            return views
+        }
+
+        /** 建立 4×2 寬版面（含天氣膠囊與最多 3 筆獨立點擊行程） */
+        fun buildWideViews(
+            context: Context,
+            appWidgetId: Int,
+            snapshot: WidgetSnapshot,
+            now: Date
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_lihua_spike)
+            val todayKey = WidgetDbReader.currentDateKey(now)
+            val tomorrowKey = WidgetDbReader.tomorrowDateKey(now)
+            bindDateHeaderAndCat(views, snapshot, now)
 
-            // 左欄：今天國曆日期
-            val cal = Calendar.getInstance()
+            // 精簡天氣膠囊（例：「台南 24°」）
+            val weatherChip = WidgetDbReader.formatWeatherChip(snapshot.weather)
+            if (weatherChip != null) {
+                views.setTextViewText(R.id.widget_weather, weatherChip)
+                views.setViewVisibility(R.id.widget_weather, View.VISIBLE)
+            } else {
+                views.setViewVisibility(R.id.widget_weather, View.GONE)
+            }
+
+            // 右欄：最多 3 筆未來未完成行程，點擊可跳至該行程日期
+            val rowIds = intArrayOf(R.id.widget_row_1, R.id.widget_row_2, R.id.widget_row_3)
+            val timeIds = intArrayOf(
+                R.id.widget_row_1_time,
+                R.id.widget_row_2_time,
+                R.id.widget_row_3_time
+            )
+            val titleIds = intArrayOf(
+                R.id.widget_row_1_title,
+                R.id.widget_row_2_title,
+                R.id.widget_row_3_title
+            )
+
+            val events = snapshot.upcomingEvents.take(3)
+            if (events.isEmpty()) {
+                val emptyText = if (!snapshot.dbExists) {
+                    "輕點開啟 App 開始陪伴"
+                } else {
+                    "今天沒有行程，陪小狸花曬太陽"
+                }
+                views.setTextViewText(R.id.widget_empty, emptyText)
+                views.setViewVisibility(R.id.widget_empty, View.VISIBLE)
+                for (rowId in rowIds) {
+                    views.setViewVisibility(rowId, View.GONE)
+                }
+            } else {
+                views.setViewVisibility(R.id.widget_empty, View.GONE)
+                for (i in 0 until 3) {
+                    val item = events.getOrNull(i)
+                    if (item != null) {
+                        val whenText = WidgetDbReader.formatEventShortWhen(
+                            date = item.date,
+                            time = item.startTime,
+                            allDay = item.allDay,
+                            todayKey = todayKey,
+                            tomorrowKey = tomorrowKey
+                        )
+                        views.setTextViewText(timeIds[i], whenText)
+                        views.setTextViewText(titleIds[i], item.title.trim())
+                        views.setViewVisibility(rowIds[i], View.VISIBLE)
+                        views.setOnClickPendingIntent(
+                            rowIds[i],
+                            createLaunchPendingIntent(context, appWidgetId * 16 + (i + 1), item.date)
+                        )
+                    } else {
+                        views.setViewVisibility(rowIds[i], View.GONE)
+                    }
+                }
+            }
+
+            // 根容器點擊開啟今日
+            views.setOnClickPendingIntent(
+                R.id.widget_root,
+                createLaunchPendingIntent(context, appWidgetId * 16, todayKey)
+            )
+            return views
+        }
+
+        private fun bindDateHeaderAndCat(
+            views: RemoteViews,
+            snapshot: WidgetSnapshot,
+            now: Date
+        ) {
+            val cal = Calendar.getInstance().apply { time = now }
+            val year = cal.get(Calendar.YEAR)
             val month = cal.get(Calendar.MONTH) + 1
             val day = cal.get(Calendar.DAY_OF_MONTH)
             val weekday = WEEK_NAMES[(cal.get(Calendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)]
+
             views.setTextViewText(R.id.widget_day, day.toString())
             views.setTextViewText(R.id.widget_month_week, "${month}月・週$weekday")
 
-            // 右欄：從 SQLite 讀出的行程與狀態
-            val eventText = if (snapshot.nextEventTitle != null && snapshot.nextEventDate != null) {
-                WidgetDbReader.formatEventLine(
-                    date = snapshot.nextEventDate,
-                    time = snapshot.nextEventTime,
-                    allDay = snapshot.nextEventAllDay,
-                    title = snapshot.nextEventTitle,
-                    todayKey = todayKey
-                )
+            val lunarInfo = LunarCalendar.toLunar(year, month, day)
+            if (lunarInfo != null) {
+                views.setTextViewText(R.id.widget_lunar, LunarCalendar.lunarLabel(lunarInfo))
+                views.setViewVisibility(R.id.widget_lunar, View.VISIBLE)
             } else {
-                "今天沒有行程，陪小狸花曬太陽"
+                views.setViewVisibility(R.id.widget_lunar, View.GONE)
             }
-            views.setTextViewText(R.id.widget_event_text, eventText)
 
-            val statusText = if (snapshot.error != null) {
-                "${snapshot.statusMessage}：${snapshot.error}"
+            val holiday = snapshot.todayHoliday
+            if (holiday != null && holiday.name.isNotBlank()) {
+                views.setTextViewText(R.id.widget_holiday, holiday.name)
+                views.setViewVisibility(R.id.widget_holiday, View.VISIBLE)
             } else {
-                snapshot.statusMessage
+                views.setViewVisibility(R.id.widget_holiday, View.GONE)
             }
-            views.setTextViewText(R.id.widget_status_text, statusText)
 
-            // 點擊小工具開啟主畫面
+            val catRes = when (WidgetDbReader.selectWidgetCatKey(snapshot.weather)) {
+                "roll" -> R.drawable.widget_cat_roll
+                "stretch" -> R.drawable.widget_cat_stretch
+                "jump" -> R.drawable.widget_cat_jump
+                else -> R.drawable.widget_cat_sit
+            }
+            views.setImageViewResource(R.id.widget_cat_icon, catRes)
+        }
+
+        private fun createLaunchPendingIntent(
+            context: Context,
+            requestCode: Int,
+            dateKey: String
+        ): PendingIntent {
             val launchIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(ReminderScheduler.EXTRA_LAUNCH_DATE, dateKey)
             }
-            val pendingIntent = PendingIntent.getActivity(
+            return PendingIntent.getActivity(
                 context,
-                0,
+                requestCode,
                 launchIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            views.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
-
-            return views
         }
     }
 }

@@ -1,21 +1,39 @@
 package tw.xiaolihua.calendar
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.ContextCompat
+import tw.xiaolihua.calendar.reminder.ReminderScheduler
 import tw.xiaolihua.calendar.widget.LihuaWidgetProvider
 import tw.xiaolihua.calendar.widget.WidgetDbReader
+import tw.xiaolihua.calendar.widget.WidgetMidnightScheduler
 
 /**
- * 提供 WebView 前端呼叫原生小工具更新與 SQLite 讀取診斷之橋接介面
+ * 提供 WebView 前端呼叫原生小工具更新、提醒排程、權限管理與粗略定位之橋接介面（M2＋M4＋M5 Spike）
  */
-private class WidgetJsBridge(private val appContext: Context) {
+private class XiaolihuaJsBridge(
+    private val activity: MainActivity,
+    private val appContext: Context
+) {
     /** 重新繪製所有桌面小工具並回傳最新 SQLite 讀取結果 JSON */
     @JavascriptInterface
     fun refreshWidgets(): String {
-        val updatedCount = LihuaWidgetProvider.triggerUpdate(appContext)
+        val updatedCount = LihuaWidgetProvider.triggerAllUpdates(appContext)
         val snapshot = WidgetDbReader.readSnapshot(appContext)
         return WidgetDbReader.toJsonString(snapshot, updatedCount)
     }
@@ -26,17 +44,276 @@ private class WidgetJsBridge(private val appContext: Context) {
         val snapshot = WidgetDbReader.readSnapshot(appContext)
         return WidgetDbReader.toJsonString(snapshot)
     }
+
+    /** 全量重排未來 30 天行程提醒並回傳 JSON 結果 */
+    @JavascriptInterface
+    fun rescheduleReminders(): String {
+        val res = ReminderScheduler.rescheduleAll(appContext)
+        return ReminderScheduler.rescheduleResultToJson(res)
+    }
+
+    /** 查詢目前通知權限與精確鬧鐘狀態 */
+    @JavascriptInterface
+    fun getNotificationStatus(): String {
+        return ReminderScheduler.notificationStatusToJson(
+            granted = ReminderScheduler.isNotificationGranted(appContext),
+            exactAllowed = ReminderScheduler.canScheduleExactAlarms(appContext),
+            apiLevel = Build.VERSION.SDK_INT
+        )
+    }
+
+    /** 請求 Android 13+ 通知權限（由使用者首次設定提醒時觸發） */
+    @JavascriptInterface
+    fun requestNotificationPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return ReminderScheduler.isNotificationGranted(appContext)
+        }
+        if (ReminderScheduler.isNotificationGranted(appContext)) {
+            return true
+        }
+        activity.runOnUiThread {
+            activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS)) {
+                ReminderScheduler.rescheduleAll(appContext)
+                activity.notifyPermissionChanged()
+            }
+        }
+        return false
+    }
+
+    /** 請求粗略定位並回傳最近城市比對用之經緯度（僅於使用者點按定位按鈕時呼叫） */
+    @JavascriptInterface
+    fun requestCoarseLocation(): Boolean {
+        activity.resolveCoarseLocation()
+        return true
+    }
+
+    /** 開啟本 App 的系統通知設定頁 */
+    @JavascriptInterface
+    fun openNotificationSettings(): Boolean {
+        return try {
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, appContext.packageName)
+                }
+            } else {
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.fromParts("package", appContext.packageName, null)
+                }
+            }.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            appContext.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** 開啟本 App 的精確鬧鐘權限設定頁（Android 12+） */
+    @JavascriptInterface
+    fun openExactAlarmSettings(): Boolean {
+        return try {
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                    data = Uri.fromParts("package", appContext.packageName, null)
+                }
+            } else {
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.fromParts("package", appContext.packageName, null)
+                }
+            }.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            appContext.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** 取回並清空由通知點擊啟動時帶入的目標日期 */
+    @JavascriptInterface
+    fun consumeLaunchDate(): String {
+        return activity.consumePendingLaunchDate()
+    }
 }
 
 class MainActivity : TauriActivity() {
+    private var hostWebView: WebView? = null
+    private var pendingLaunchDate: String = ""
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        ReminderScheduler.ensureNotificationChannel(applicationContext)
+        ReminderScheduler.rescheduleAll(applicationContext)
+        WidgetMidnightScheduler.scheduleNext(applicationContext)
+        captureLaunchDate(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val date = captureLaunchDate(intent)
+        if (date.isNotEmpty()) {
+            dispatchNavigateDate(date)
+        }
     }
 
     override fun onWebViewCreate(webView: WebView) {
         super.onWebViewCreate(webView)
-        // 掛載原生橋接物件供 M5 Widget SQLite Spike 驗證使用
-        webView.addJavascriptInterface(WidgetJsBridge(applicationContext), "XiaolihuaNative")
+        hostWebView = webView
+        webView.addJavascriptInterface(
+            XiaolihuaJsBridge(this, applicationContext),
+            "XiaolihuaNative"
+        )
+    }
+
+    /** 請求粗略定位權限或直接取得最近一次網路粗略位置 */
+    fun resolveCoarseLocation() {
+        val granted = ContextCompat.checkSelfPermission(
+            applicationContext,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (granted) {
+            fetchLastOrCurrentCoarseLocation()
+            return
+        }
+
+        runOnUiThread {
+            requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION)) { isGranted ->
+                if (isGranted == true) {
+                    fetchLastOrCurrentCoarseLocation()
+                } else {
+                    dispatchLocationResult(ok = false, lat = null, lon = null, reason = "denied")
+                }
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun fetchLastOrCurrentCoarseLocation() {
+        val lm = getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        if (lm == null) {
+            dispatchLocationResult(ok = false, lat = null, lon = null, reason = "unavailable")
+            return
+        }
+
+        val nowMs = System.currentTimeMillis()
+        val maxAgeMs = 10 * 60 * 1000L
+
+        // 優先使用 10 分鐘內既有的粗略快取位置（省電且即時）
+        val providers = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
+        var bestRecent: Location? = null
+        for (provider in providers) {
+            val loc = try {
+                lm.getLastKnownLocation(provider)
+            } catch (_: Exception) {
+                null
+            }
+            if (loc != null && nowMs - loc.time <= maxAgeMs) {
+                if (bestRecent == null || loc.time > bestRecent.time) {
+                    bestRecent = loc
+                }
+            }
+        }
+
+        if (bestRecent != null) {
+            dispatchLocationResult(ok = true, lat = bestRecent.latitude, lon = bestRecent.longitude, reason = null)
+            return
+        }
+
+        // Android 11+ 主動取得單次網路粗略位置（8 秒逾時保護）
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val signal = CancellationSignal()
+                val handler = Handler(Looper.getMainLooper())
+                var settled = false
+                val timeoutRunnable = Runnable {
+                    if (!settled) {
+                        settled = true
+                        signal.cancel()
+                        dispatchLocationResult(ok = false, lat = null, lon = null, reason = "timeout")
+                    }
+                }
+                handler.postDelayed(timeoutRunnable, 8_000L)
+                lm.getCurrentLocation(
+                    LocationManager.NETWORK_PROVIDER,
+                    signal,
+                    mainExecutor
+                ) { location ->
+                    if (!settled) {
+                        settled = true
+                        handler.removeCallbacks(timeoutRunnable)
+                        if (location != null) {
+                            dispatchLocationResult(
+                                ok = true,
+                                lat = location.latitude,
+                                lon = location.longitude,
+                                reason = null
+                            )
+                        } else {
+                            dispatchLocationResult(
+                                ok = false,
+                                lat = null,
+                                lon = null,
+                                reason = "unavailable"
+                            )
+                        }
+                    }
+                }
+                return
+            } catch (_: Exception) {
+                // 轉為不可用，回退台南
+            }
+        }
+
+        dispatchLocationResult(ok = false, lat = null, lon = null, reason = "unavailable")
+    }
+
+    private fun dispatchLocationResult(ok: Boolean, lat: Double?, lon: Double?, reason: String?) {
+        val js = if (ok && lat != null && lon != null) {
+            "window.dispatchEvent(new CustomEvent('lihua:location-result', { detail: { ok: true, lat: $lat, lon: $lon } }));"
+        } else {
+            val safeReason = (reason ?: "unavailable").replace("'", "")
+            "window.dispatchEvent(new CustomEvent('lihua:location-result', { detail: { ok: false, reason: '$safeReason' } }));"
+        }
+        hostWebView?.post {
+            hostWebView?.evaluateJavascript(js, null)
+        }
+    }
+
+    private fun captureLaunchDate(intent: Intent?): String {
+        val date = intent?.getStringExtra(ReminderScheduler.EXTRA_LAUNCH_DATE)?.trim().orEmpty()
+        if (date.isNotEmpty()) {
+            pendingLaunchDate = date
+        }
+        return date
+    }
+
+    fun consumePendingLaunchDate(): String {
+        val value = pendingLaunchDate
+        pendingLaunchDate = ""
+        return value
+    }
+
+    fun notifyPermissionChanged() {
+        hostWebView?.post {
+            hostWebView?.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('lihua:permission-changed'));",
+                null
+            )
+        }
+    }
+
+    private fun dispatchNavigateDate(dateKey: String) {
+        val safe = dateKey.replace("'", "")
+        hostWebView?.post {
+            hostWebView?.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('lihua:navigate-date', { detail: '$safe' }));",
+                null
+            )
+        }
     }
 }

@@ -1,4 +1,4 @@
-// 原生 Android AppWidget 與 SQLite 診斷橋接模組（M5 前置 Spike）
+// 原生 Android AppWidget 與本機提醒通知橋接模組（M2＋M5 前置 Spike）
 
 import { invoke } from "@tauri-apps/api/core";
 import { isTauriRuntime } from "./db";
@@ -18,9 +18,42 @@ export interface WidgetBridgeResult {
   updatedCount?: number;
 }
 
+/** 原生 Kotlin ReminderScheduler 重排提醒回傳結果 */
+export interface ReminderRescheduleResult {
+  available: boolean;
+  scheduledCount: number;
+  skippedPastCount: number;
+  exactAlarmAllowed: boolean;
+  notificationsGranted: boolean;
+  error: string | null;
+}
+
+/** 原生 Android 通知與精確鬧鐘權限狀態 */
+export interface NotificationStatusResult {
+  available: boolean;
+  granted: boolean;
+  exactAlarmAllowed: boolean;
+  apiLevel: number;
+}
+
+/** 原生 Android 粗略定位結果事件 payload */
+export interface NativeLocationEventDetail {
+  ok: boolean;
+  lat?: number;
+  lon?: number;
+  reason?: string;
+}
+
 interface XiaolihuaNativeInterface {
   refreshWidgets?: () => string;
   inspectSqliteForWidget?: () => string;
+  rescheduleReminders?: () => string;
+  getNotificationStatus?: () => string;
+  requestNotificationPermission?: () => boolean;
+  requestCoarseLocation?: () => boolean;
+  openNotificationSettings?: () => boolean;
+  openExactAlarmSettings?: () => boolean;
+  consumeLaunchDate?: () => string;
 }
 
 declare global {
@@ -61,7 +94,7 @@ function parseNativeResult(raw: string): WidgetBridgeResult {
   }
 }
 
-function unavailableResult(): WidgetBridgeResult {
+function unavailableWidgetResult(): WidgetBridgeResult {
   return {
     available: false,
     dbExists: false,
@@ -80,7 +113,7 @@ function unavailableResult(): WidgetBridgeResult {
 export function refreshAndroidWidgets(): WidgetBridgeResult {
   const fn = window.XiaolihuaNative?.refreshWidgets;
   if (typeof fn !== "function") {
-    return unavailableResult();
+    return unavailableWidgetResult();
   }
   return parseNativeResult(fn.call(window.XiaolihuaNative));
 }
@@ -89,9 +122,119 @@ export function refreshAndroidWidgets(): WidgetBridgeResult {
 export function inspectAndroidWidgetSqlite(): WidgetBridgeResult {
   const fn = window.XiaolihuaNative?.inspectSqliteForWidget;
   if (typeof fn !== "function") {
-    return unavailableResult();
+    return unavailableWidgetResult();
   }
   return parseNativeResult(fn.call(window.XiaolihuaNative));
+}
+
+/** 觸發原生 AlarmManager 全量重排未來 30 天行程提醒 */
+export function rescheduleAndroidReminders(): ReminderRescheduleResult {
+  const fn = window.XiaolihuaNative?.rescheduleReminders;
+  if (typeof fn !== "function") {
+    return {
+      available: false,
+      scheduledCount: 0,
+      skippedPastCount: 0,
+      exactAlarmAllowed: false,
+      notificationsGranted: false,
+      error: null,
+    };
+  }
+  try {
+    const parsed = JSON.parse(fn.call(window.XiaolihuaNative)) as Partial<ReminderRescheduleResult>;
+    return {
+      available: true,
+      scheduledCount: typeof parsed.scheduledCount === "number" ? parsed.scheduledCount : 0,
+      skippedPastCount: typeof parsed.skippedPastCount === "number" ? parsed.skippedPastCount : 0,
+      exactAlarmAllowed: Boolean(parsed.exactAlarmAllowed),
+      notificationsGranted: Boolean(parsed.notificationsGranted),
+      error: parsed.error ?? null,
+    };
+  } catch (err) {
+    return {
+      available: true,
+      scheduledCount: 0,
+      skippedPastCount: 0,
+      exactAlarmAllowed: false,
+      notificationsGranted: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+/** 取得目前 Android 通知權限與精確鬧鐘狀態 */
+export function getAndroidNotificationStatus(): NotificationStatusResult {
+  const fn = window.XiaolihuaNative?.getNotificationStatus;
+  if (typeof fn !== "function") {
+    return {
+      available: false,
+      granted: false,
+      exactAlarmAllowed: false,
+      apiLevel: 0,
+    };
+  }
+  try {
+    const parsed = JSON.parse(fn.call(window.XiaolihuaNative)) as Partial<NotificationStatusResult>;
+    return {
+      available: true,
+      granted: Boolean(parsed.granted),
+      exactAlarmAllowed: Boolean(parsed.exactAlarmAllowed),
+      apiLevel: typeof parsed.apiLevel === "number" ? parsed.apiLevel : 0,
+    };
+  } catch {
+    return {
+      available: true,
+      granted: false,
+      exactAlarmAllowed: false,
+      apiLevel: 0,
+    };
+  }
+}
+
+/** 在第一次設定提醒時請求 Android 13+ 通知權限 */
+export function requestAndroidNotificationPermission(): boolean {
+  const fn = window.XiaolihuaNative?.requestNotificationPermission;
+  if (typeof fn !== "function") return false;
+  return Boolean(fn.call(window.XiaolihuaNative));
+}
+
+/** 請求 Android 粗略定位（點定位按鈕時才呼叫，結果透過 lihua:location-result 事件回傳） */
+export function requestAndroidCoarseLocation(): boolean {
+  const fn = window.XiaolihuaNative?.requestCoarseLocation;
+  if (typeof fn !== "function") return false;
+  return Boolean(fn.call(window.XiaolihuaNative));
+}
+
+/** 開啟系統的 App 通知設定頁 */
+export function openAndroidNotificationSettings(): boolean {
+  const fn = window.XiaolihuaNative?.openNotificationSettings;
+  if (typeof fn !== "function") return false;
+  return Boolean(fn.call(window.XiaolihuaNative));
+}
+
+/** 開啟系統的精確鬧鐘權限設定頁（Android 12+） */
+export function openAndroidExactAlarmSettings(): boolean {
+  const fn = window.XiaolihuaNative?.openExactAlarmSettings;
+  if (typeof fn !== "function") return false;
+  return Boolean(fn.call(window.XiaolihuaNative));
+}
+
+/** 取出由通知點擊啟動 App 時攜帶的目標日期（YYYY-MM-DD） */
+export function consumeAndroidLaunchDate(): string | null {
+  const fn = window.XiaolihuaNative?.consumeLaunchDate;
+  if (typeof fn !== "function") return null;
+  const val = fn.call(window.XiaolihuaNative);
+  return val && val.trim() ? val.trim() : null;
+}
+
+/** 行程寫入／變更／刪除後統一同步原生提醒與桌面小工具（對齊 docs/02 第 4 節） */
+export function syncNativeAfterEventChange(): {
+  reminders: ReminderRescheduleResult;
+  widgets: WidgetBridgeResult;
+} {
+  const reminders = rescheduleAndroidReminders();
+  const widgets = refreshAndroidWidgets();
+  return { reminders, widgets };
 }
 
 /** 向 Rust 後端查詢 tauri-plugin-sql 預期之 SQLite 檔案路徑 */

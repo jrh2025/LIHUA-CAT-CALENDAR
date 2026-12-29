@@ -1,23 +1,32 @@
-// 設定底部抽屜元件（即時寫入 SQLite settings 表，並含 M5 Widget SQLite 前置驗證區）
+// 設定底部抽屜元件（含 M2 預設提醒與通知狀態引導＋M5 Widget SQLite 前置驗證區）
 
 import { useState } from "react";
 import { APP_NAME, FONT_LABELS } from "../lib/constants";
 import { deleteSpikeTestEvents, insertSpikeTestEvent } from "../lib/db";
+import { REMINDER_OPTIONS } from "../lib/events";
+import { WEATHER_CITIES } from "../lib/weather";
 import {
   getRustSqlitePath,
   inspectAndroidWidgetSqlite,
-  refreshAndroidWidgets,
+  openAndroidExactAlarmSettings,
+  openAndroidNotificationSettings,
+  requestAndroidNotificationPermission,
+  syncNativeAfterEventChange,
+  type NotificationStatusResult,
+  type ReminderRescheduleResult,
   type WidgetBridgeResult,
 } from "../lib/widgetBridge";
-import type { AppSettings, FontSizeKey } from "../types";
+import type { AppSettings, FontSizeKey, ReminderMinutes, WeatherCity } from "../types";
 
 interface SettingsSheetProps {
   open: boolean;
   settings: AppSettings;
   isNative: boolean;
   todayKey: string;
+  notifStatus: NotificationStatusResult;
   onUpdateSetting: <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => void;
   onEventsChanged: () => void;
+  onRefreshNotifStatus: () => void;
   onClose: () => void;
 }
 
@@ -57,13 +66,16 @@ export function SettingsSheet({
   settings,
   isNative,
   todayKey,
+  notifStatus,
   onUpdateSetting,
   onEventsChanged,
+  onRefreshNotifStatus,
   onClose,
 }: SettingsSheetProps) {
   const [spikeBusy, setSpikeBusy] = useState(false);
   const [rustDbPath, setRustDbPath] = useState<string | null>(null);
   const [bridgeResult, setBridgeResult] = useState<WidgetBridgeResult | null>(null);
+  const [reminderResult, setReminderResult] = useState<ReminderRescheduleResult | null>(null);
   const [spikeHint, setSpikeHint] = useState<string | null>(null);
 
   if (!open) return null;
@@ -74,13 +86,13 @@ export function SettingsSheet({
     try {
       await insertSpikeTestEvent(todayKey, "小狸花小工具測試行程");
       onEventsChanged();
-      const [rPath, res] = await Promise.all([
-        getRustSqlitePath(),
-        Promise.resolve(refreshAndroidWidgets()),
-      ]);
+      const rPath = await getRustSqlitePath();
+      const synced = syncNativeAfterEventChange();
       setRustDbPath(rPath);
-      setBridgeResult(res);
-      setSpikeHint("已寫入測試行程並觸發小工具更新");
+      setBridgeResult(synced.widgets);
+      setReminderResult(synced.reminders);
+      onRefreshNotifStatus();
+      setSpikeHint("已寫入測試行程並同步小工具與提醒排程");
     } catch (err) {
       setSpikeHint(`寫入失敗：${err instanceof Error ? err.message : String(err)}`);
     } finally {
@@ -98,6 +110,7 @@ export function SettingsSheet({
       ]);
       setRustDbPath(rPath);
       setBridgeResult(res);
+      onRefreshNotifStatus();
     } finally {
       setSpikeBusy(false);
     }
@@ -109,8 +122,9 @@ export function SettingsSheet({
     try {
       const removed = await deleteSpikeTestEvents();
       onEventsChanged();
-      const res = refreshAndroidWidgets();
-      setBridgeResult(res);
+      const synced = syncNativeAfterEventChange();
+      setBridgeResult(synced.widgets);
+      setReminderResult(synced.reminders);
       setSpikeHint(`已清除 ${removed} 筆測試行程`);
     } catch (err) {
       setSpikeHint(`清除失敗：${err instanceof Error ? err.message : String(err)}`);
@@ -209,6 +223,14 @@ export function SettingsSheet({
           />
 
           <ToggleRow
+            id="opt-cat-sound"
+            label="貓咪叫聲"
+            description="點小狸花貓會喵一聲，也會偶爾自己喵"
+            checked={!settings.muted}
+            onToggle={(enabled) => onUpdateSetting("muted", !enabled)}
+          />
+
+          <ToggleRow
             id="opt-reduce-motion"
             label="降低動態"
             description="關閉貓咪與背景粒子動態效果，更加省電"
@@ -216,11 +238,116 @@ export function SettingsSheet({
             onToggle={(v) => onUpdateSetting("reduce_motion", v)}
           />
 
-          {/* M5 前置 Spike：驗證原生 Kotlin AppWidget 直接讀取 Tauri SQLite */}
-          <div className="spike-card" aria-label="桌面小工具連線驗證">
-            <div className="spike-title">桌面小工具連線驗證（M5 Spike）</div>
+          {/* M4 天氣城市 */}
+          <div className="set-row set-row-stack">
+            <div className="set-info">
+              <div className="set-lab">天氣城市</div>
+              <div className="set-desc">小狸花貓住台南，預設顯示台南天氣</div>
+            </div>
+            <select
+              className="set-select"
+              aria-label="天氣城市"
+              value={settings.weather_city}
+              onChange={(e) => onUpdateSetting("weather_city", e.target.value as WeatherCity)}
+            >
+              {WEATHER_CITIES.map((c) => (
+                <option key={c.name} value={c.name}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* M2 預設提醒時間 */}
+          <div className="set-row set-row-stack">
+            <div className="set-info">
+              <div className="set-lab">預設提醒時間</div>
+              <div className="set-desc">新增行程時自動帶入的提醒選項</div>
+            </div>
+            <select
+              className="set-select"
+              aria-label="預設提醒時間"
+              value={
+                settings.default_reminder_minutes === null
+                  ? "none"
+                  : String(settings.default_reminder_minutes)
+              }
+              onChange={(e) => {
+                const raw = e.target.value;
+                const next: ReminderMinutes =
+                  raw === "none" ? null : (Number(raw) as ReminderMinutes);
+                onUpdateSetting("default_reminder_minutes", next);
+              }}
+            >
+              {REMINDER_OPTIONS.map((opt) => (
+                <option
+                  key={opt.value === null ? "none" : opt.value}
+                  value={opt.value === null ? "none" : String(opt.value)}
+                >
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* M2 Android 通知與精確鬧鐘狀態引導（對齊 docs/06 2.2 與 2.3） */}
+          {notifStatus.available ? (
+            <div className="notif-card" aria-label="通知與提醒狀態">
+              <div className="spike-title">通知與提醒權限</div>
+              <div className="notif-status-line">
+                <span>通知權限：</span>
+                <strong className={notifStatus.granted ? "is-ok" : "is-warn"}>
+                  {notifStatus.granted ? "已開啟" : "未開啟（提醒不會跳出）"}
+                </strong>
+              </div>
+              {notifStatus.apiLevel >= 31 ? (
+                <div className="notif-status-line">
+                  <span>精確鬧鐘：</span>
+                  <strong className={notifStatus.exactAlarmAllowed ? "is-ok" : "is-warn"}>
+                    {notifStatus.exactAlarmAllowed ? "已開啟" : "未開啟（可能延遲數分鐘）"}
+                  </strong>
+                </div>
+              ) : null}
+              <div className="spike-actions">
+                {!notifStatus.granted ? (
+                  <>
+                    <button
+                      type="button"
+                      className="spike-btn is-primary"
+                      onClick={() => {
+                        requestAndroidNotificationPermission();
+                        window.setTimeout(onRefreshNotifStatus, 500);
+                      }}
+                    >
+                      開啟通知權限
+                    </button>
+                    <button
+                      type="button"
+                      className="spike-btn"
+                      onClick={() => openAndroidNotificationSettings()}
+                    >
+                      前往系統通知設定
+                    </button>
+                  </>
+                ) : null}
+                {notifStatus.apiLevel >= 31 && !notifStatus.exactAlarmAllowed ? (
+                  <button
+                    type="button"
+                    className="spike-btn"
+                    onClick={() => openAndroidExactAlarmSettings()}
+                  >
+                    前往開啟精確鬧鐘
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
+          {/* M5 完整版：桌面小工具（2×2／4×2）同步與診斷 */}
+          <div className="spike-card" aria-label="桌面小工具同步與診斷">
+            <div className="spike-title">桌面小工具同步與診斷（2×2／4×2）</div>
             <div className="spike-desc">
-              驗證 Android 原生小工具能否唯讀開啟 Tauri SQLite 資料庫並即時同步行程。
+              Android 原生 2×2 與 4×2 小工具會直接唯讀 Tauri SQLite 資料庫並於每日 00:05 自動更新。
             </div>
             <div className="spike-actions">
               <button
@@ -255,6 +382,12 @@ export function SettingsSheet({
                 {typeof bridgeResult.updatedCount === "number" ? (
                   <div>已更新桌面小工具數量：{bridgeResult.updatedCount}</div>
                 ) : null}
+                {reminderResult && reminderResult.available ? (
+                  <div>
+                    提醒已排程：{reminderResult.scheduledCount} 筆（略過過期：
+                    {reminderResult.skippedPastCount} 筆）
+                  </div>
+                ) : null}
                 <div>
                   未完成筆數：{bridgeResult.eventCount}
                   {bridgeResult.nextEventTitle ? `｜讀到：${bridgeResult.nextEventTitle}` : ""}
@@ -272,10 +405,12 @@ export function SettingsSheet({
 
           {!isNative ? (
             <p className="sheet-pwa-note">
-              目前為網頁預覽模式（資料暫存於瀏覽器本機）；桌面小工具與原生提醒需於 Android App 使用。
+              目前為網頁預覽模式（資料暫存於瀏覽器本機）；桌面小工具與原生提醒需於 Android App 使用。天氣資料來源：Open-Meteo。
             </p>
           ) : (
-            <p className="sheet-pwa-note">{APP_NAME}・M1＋M5 前置驗證版（離線優先、免帳號）</p>
+            <p className="sheet-pwa-note">
+              {APP_NAME}・M5 完整小工具版（離線優先、免帳號）・天氣資料來源：Open-Meteo
+            </p>
           )}
         </div>
 

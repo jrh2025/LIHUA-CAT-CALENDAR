@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- M2 行程提醒最小必要權限（對齊 docs/02 第 5 節） -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- M4 天氣粗略定位（可選，點定位按鈕時才請求，絕不索取精確位置） -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
@@ -35,17 +41,57 @@
             android:resource="@xml/file_paths" />
         </provider>
 
-        <!-- M5 前置 Spike：讀取 Tauri SQLite 資料庫之桌面小工具 -->
+        <!-- M5 完整版 4×2 桌面小工具（支援響應式縮放切換 2×2） -->
         <receiver
             android:name=".widget.LihuaWidgetProvider"
             android:exported="true"
-            android:label="@string/app_name">
+            android:label="@string/widget_4x2_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_lihua_info" />
+        </receiver>
+
+        <!-- M5 完整版 2×2 緊湊桌面小工具 -->
+        <receiver
+            android:name=".widget.LihuaSmallWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_2x2_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_lihua_2x2_info" />
+        </receiver>
+
+        <!-- M5 跨午夜（00:05）與系統換日自動更新桌面小工具接收器 -->
+        <receiver
+            android:name=".widget.WidgetMidnightReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="tw.xiaolihua.calendar.ACTION_WIDGET_MIDNIGHT_REFRESH" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- M2 本機行程提醒廣播接收器 -->
+        <receiver
+            android:name=".reminder.ReminderReceiver"
+            android:exported="false" />
+
+        <!-- M2 開機／更新／時區變更後自動重排提醒與更新小工具 -->
+        <receiver
+            android:name=".reminder.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+            </intent-filter>
         </receiver>
     </application>
 </manifest>

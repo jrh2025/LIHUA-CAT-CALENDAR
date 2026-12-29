@@ -9,9 +9,12 @@ import type {
   DayEventCount,
   HolidayRecord,
   HolidayType,
+  WeatherCity,
 } from "../types";
 import { DEFAULT_SETTINGS, SQLITE_DB_NAME } from "./constants";
+import { generateEventId, type EventFormInput } from "./events";
 import { getBundledHolidays } from "./holidays";
+import type { CachedWeather, WeatherPayload } from "./weather";
 
 /** 判斷目前是否執行於 Tauri 原生容器環境 */
 export function isTauriRuntime(): boolean {
@@ -25,6 +28,7 @@ const SCHEMA_VERSION = 1;
 const LS_SETTINGS_KEY = "xiaolihua_v1_settings";
 const LS_EVENTS_KEY = "xiaolihua_v1_events";
 const LS_HOLIDAYS_KEY = "xiaolihua_v1_holidays";
+const LS_WEATHER_CACHE_KEY = "xiaolihua_v1_weather_cache";
 
 let sqliteDb: Database | null = null;
 let initPromise: Promise<void> | null = null;
@@ -366,4 +370,198 @@ export async function deleteSpikeTestEvents(): Promise<number> {
   const removed = all.length - remaining.length;
   writeLocalJson(LS_EVENTS_KEY, remaining);
   return removed;
+}
+
+/** 新增一筆正式行程至 events 表（M2） */
+export async function createEvent(input: EventFormInput): Promise<CalendarEvent> {
+  await initDatabase();
+  const nowIso = new Date().toISOString();
+  const event: CalendarEvent = {
+    id: generateEventId(),
+    title: input.title.trim(),
+    date: input.date,
+    start_time: input.all_day ? null : input.start_time,
+    end_time: input.all_day || !input.end_time ? null : input.end_time,
+    all_day: input.all_day ? 1 : 0,
+    reminder_minutes: input.reminder_minutes,
+    category: input.category,
+    note: input.note.trim(),
+    done: 0,
+    recurrence: null,
+    created_at: nowIso,
+    updated_at: nowIso,
+  };
+
+  if (sqliteDb) {
+    await sqliteDb.execute(
+      `INSERT INTO events (
+         id, title, date, start_time, end_time, all_day, reminder_minutes,
+         category, note, done, recurrence, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+      [
+        event.id,
+        event.title,
+        event.date,
+        event.start_time,
+        event.end_time,
+        event.all_day,
+        event.reminder_minutes,
+        event.category,
+        event.note,
+        event.done,
+        event.recurrence,
+        event.created_at,
+        event.updated_at,
+      ]
+    );
+    await checkpointWal();
+    return event;
+  }
+
+  const all = readLocalJson<CalendarEvent[]>(LS_EVENTS_KEY, []);
+  all.push(event);
+  writeLocalJson(LS_EVENTS_KEY, all);
+  return event;
+}
+
+/** 更新既有行程內容（M2） */
+export async function updateEvent(id: string, input: EventFormInput): Promise<CalendarEvent> {
+  await initDatabase();
+  const nowIso = new Date().toISOString();
+  const normalized = {
+    title: input.title.trim(),
+    date: input.date,
+    start_time: input.all_day ? null : input.start_time,
+    end_time: input.all_day || !input.end_time ? null : input.end_time,
+    all_day: input.all_day ? 1 : 0,
+    reminder_minutes: input.reminder_minutes,
+    category: input.category,
+    note: input.note.trim(),
+  };
+
+  if (sqliteDb) {
+    await sqliteDb.execute(
+      `UPDATE events
+       SET title = ?, date = ?, start_time = ?, end_time = ?, all_day = ?,
+           reminder_minutes = ?, category = ?, note = ?, updated_at = ?
+       WHERE id = ?;`,
+      [
+        normalized.title,
+        normalized.date,
+        normalized.start_time,
+        normalized.end_time,
+        normalized.all_day,
+        normalized.reminder_minutes,
+        normalized.category,
+        normalized.note,
+        nowIso,
+        id,
+      ]
+    );
+    await checkpointWal();
+    const rows = await sqliteDb.select<CalendarEvent[]>(
+      `SELECT id, title, date, start_time, end_time, all_day, reminder_minutes,
+              category, note, done, recurrence, created_at, updated_at
+       FROM events WHERE id = ? LIMIT 1;`,
+      [id]
+    );
+    if (!rows[0]) throw new Error("找不到要更新的行程");
+    return rows[0];
+  }
+
+  const all = readLocalJson<CalendarEvent[]>(LS_EVENTS_KEY, []);
+  const idx = all.findIndex((ev) => ev.id === id);
+  if (idx < 0) throw new Error("找不到要更新的行程");
+  const updated: CalendarEvent = {
+    ...all[idx],
+    ...normalized,
+    updated_at: nowIso,
+  };
+  all[idx] = updated;
+  writeLocalJson(LS_EVENTS_KEY, all);
+  return updated;
+}
+
+/** 切換行程完成狀態（M2） */
+export async function toggleEventDone(id: string, done: boolean): Promise<void> {
+  await initDatabase();
+  const nowIso = new Date().toISOString();
+  const doneInt = done ? 1 : 0;
+
+  if (sqliteDb) {
+    await sqliteDb.execute("UPDATE events SET done = ?, updated_at = ? WHERE id = ?;", [
+      doneInt,
+      nowIso,
+      id,
+    ]);
+    await checkpointWal();
+    return;
+  }
+
+  const all = readLocalJson<CalendarEvent[]>(LS_EVENTS_KEY, []);
+  const idx = all.findIndex((ev) => ev.id === id);
+  if (idx >= 0) {
+    all[idx] = { ...all[idx], done: doneInt, updated_at: nowIso };
+    writeLocalJson(LS_EVENTS_KEY, all);
+  }
+}
+
+/** 刪除指定行程（M2） */
+export async function deleteEvent(id: string): Promise<void> {
+  await initDatabase();
+  if (sqliteDb) {
+    await sqliteDb.execute("DELETE FROM events WHERE id = ?;", [id]);
+    await checkpointWal();
+    return;
+  }
+  const all = readLocalJson<CalendarEvent[]>(LS_EVENTS_KEY, []);
+  writeLocalJson(
+    LS_EVENTS_KEY,
+    all.filter((ev) => ev.id !== id)
+  );
+}
+
+/** 讀取指定城市的本機天氣快取（M4） */
+export async function getWeatherCache(city: WeatherCity): Promise<CachedWeather | null> {
+  await initDatabase();
+  if (sqliteDb) {
+    const rows = await sqliteDb.select<{ payload: string; fetched_at: string }[]>(
+      "SELECT payload, fetched_at FROM weather_cache WHERE city = ? LIMIT 1;",
+      [city]
+    );
+    const row = rows[0];
+    if (!row) return null;
+    try {
+      const payload = JSON.parse(row.payload) as WeatherPayload;
+      return { payload, fetchedAt: row.fetched_at };
+    } catch {
+      return null;
+    }
+  }
+  const all = readLocalJson<Record<string, CachedWeather>>(LS_WEATHER_CACHE_KEY, {});
+  return all[city] ?? null;
+}
+
+/** 儲存指定城市的本機天氣快取（M4） */
+export async function saveWeatherCache(
+  city: WeatherCity,
+  payload: WeatherPayload,
+  fetchedAt: string
+): Promise<void> {
+  await initDatabase();
+  if (sqliteDb) {
+    await sqliteDb.execute(
+      `INSERT INTO weather_cache (city, payload, fetched_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(city) DO UPDATE SET
+         payload = excluded.payload,
+         fetched_at = excluded.fetched_at;`,
+      [city, JSON.stringify(payload), fetchedAt]
+    );
+    await checkpointWal();
+    return;
+  }
+  const all = readLocalJson<Record<string, CachedWeather>>(LS_WEATHER_CACHE_KEY, {});
+  all[city] = { payload, fetchedAt };
+  writeLocalJson(LS_WEATHER_CACHE_KEY, all);
 }

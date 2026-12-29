@@ -1,16 +1,26 @@
-// 當日面板元件（顯示國曆／農曆／節氣／假日／建除十二神宜忌／當日行程）
+// 當日面板元件（顯示國曆／農曆／節氣／假日／建除十二神宜忌／完整行程 CRUD）
 
 import catSitWave from "../assets/cat-poses/cat-sit-wave.png";
 import { WEEK_LABELS } from "../lib/constants";
+import { CATEGORY_META, formatEventTimeRange, formatReminderLabel } from "../lib/events";
 import { getHolidayForDate } from "../lib/holidays";
-import { lunarLabel, solarTermOf, toLunar, yijiOf } from "../lib/lunar";
+import { formatDateKey, lunarLabel, solarTermOf, toLunar, yijiOf } from "../lib/lunar";
 import type { AppSettings, CalendarEvent, HolidayRecord } from "../types";
+import { CloseIcon, PawIcon } from "./Icons";
 
 interface DayPanelProps {
   selectedDate: Date;
   settings: AppSettings;
   holidayMap: ReadonlyMap<string, HolidayRecord>;
   dayEvents: readonly CalendarEvent[];
+  /** Android 環境是否尚未開啟通知權限（若未開啟則於有提醒之行程顯示提示） */
+  showNotifDisabledTag: boolean;
+  /** 剛完成蓋印動畫之行程 id */
+  recentlyStampedId: string | null;
+  onAddEvent: () => void;
+  onEditEvent: (event: CalendarEvent) => void;
+  onToggleDone: (event: CalendarEvent) => void;
+  onRequestDelete: (event: CalendarEvent) => void;
 }
 
 export function DayPanel({
@@ -18,6 +28,12 @@ export function DayPanel({
   settings,
   holidayMap,
   dayEvents,
+  showNotifDisabledTag,
+  recentlyStampedId,
+  onAddEvent,
+  onEditEvent,
+  onToggleDone,
+  onRequestDelete,
 }: DayPanelProps) {
   const lunar = toLunar(selectedDate);
   const term = solarTermOf(selectedDate);
@@ -65,7 +81,8 @@ export function DayPanel({
           )}
         </div>
         <img
-          className="panel-peek"
+          key={formatDateKey(selectedDate)}
+          className={`panel-peek${settings.reduce_motion ? "" : " is-peek-pop"}`}
           src={catSitWave}
           alt=""
           aria-hidden="true"
@@ -88,25 +105,87 @@ export function DayPanel({
         </div>
       ) : null}
 
-      {/* 當日行程區（M1 讀取展示，M2 接續完整新增／編輯／完成／刪除與提醒排程） */}
+      {/* 當日行程列表 */}
       <div className="event-section">
         {dayEvents.length === 0 ? (
           <div className="event-empty">
             <p className="event-empty-title">這天還沒有行程，小狸花貓陪你慢慢過。</p>
-            <p className="event-empty-hint">行程新增與提醒排程將於下一階段（M2）啟用</p>
           </div>
         ) : (
           <ul className="event-list">
-            {dayEvents.map((ev) => (
-              <li key={ev.id} className={`event-item${ev.done === 1 ? " is-done" : ""}`}>
-                <span className="event-time">
-                  {ev.all_day === 1 ? "全天" : ev.start_time ?? "全天"}
-                </span>
-                <span className="event-title">{ev.title}</span>
-              </li>
-            ))}
+            {dayEvents.map((ev) => {
+              const cat = CATEGORY_META[ev.category] ?? CATEGORY_META.other;
+              const isDone = ev.done === 1;
+              const stampAnimate =
+                isDone && recentlyStampedId === ev.id && !settings.reduce_motion;
+              const hasReminder = ev.reminder_minutes !== null;
+              return (
+                <li key={ev.id} className={`event-item${isDone ? " is-done" : ""}`}>
+                  <button
+                    type="button"
+                    className="event-main-btn"
+                    aria-label={`編輯行程：${ev.title}`}
+                    onClick={() => onEditEvent(ev)}
+                  >
+                    <div className="event-top-line">
+                      <span
+                        className="event-cat-dot"
+                        style={{ background: cat.color }}
+                        aria-hidden="true"
+                      />
+                      <span className="event-time">{formatEventTimeRange(ev)}</span>
+                      <span className="event-cat-name" style={{ color: cat.color }}>
+                        {cat.label}
+                      </span>
+                    </div>
+                    <div className="event-title">{ev.title}</div>
+                    {ev.note ? <div className="event-note-preview">{ev.note}</div> : null}
+                    <div className="event-meta">
+                      {hasReminder
+                        ? `提醒：${formatReminderLabel(ev.reminder_minutes)}`
+                        : "不提醒"}
+                      {hasReminder && showNotifDisabledTag ? (
+                        <span className="event-notif-warn">・通知未開啟</span>
+                      ) : null}
+                    </div>
+                  </button>
+
+                  {isDone ? (
+                    <span
+                      className={`event-stamp${stampAnimate ? " is-animate" : ""}`}
+                      aria-hidden="true"
+                    >
+                      <PawIcon />
+                    </span>
+                  ) : null}
+
+                  <div className="event-actions">
+                    <button
+                      type="button"
+                      className={`event-act-btn is-done-btn${isDone ? " is-checked" : ""}`}
+                      aria-label={isDone ? `取消完成：${ev.title}` : `完成行程並蓋肉球印章：${ev.title}`}
+                      onClick={() => onToggleDone(ev)}
+                    >
+                      <PawIcon />
+                    </button>
+                    <button
+                      type="button"
+                      className="event-act-btn is-del-btn"
+                      aria-label={`刪除行程：${ev.title}`}
+                      onClick={() => onRequestDelete(ev)}
+                    >
+                      <CloseIcon />
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         )}
+
+        <button type="button" className="add-event-btn" onClick={onAddEvent}>
+          ＋ 新增行程
+        </button>
       </div>
     </section>
   );
