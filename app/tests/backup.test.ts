@@ -122,6 +122,73 @@ describe("JSON 備份匯出與還原驗證", () => {
     }
   });
 
+  it("支援合法 home_layout，並相容不含 home_layout 的舊備份檔", () => {
+    const customLayout = [
+      { id: "weather", visible: true },
+      { id: "hero", visible: true },
+      { id: "dayPanel", visible: true },
+      { id: "calendar", visible: false },
+    ];
+    const withLayout = validateBackupText(
+      makeValidBackupJson({ settings: { ...DEFAULT_SETTINGS, home_layout: customLayout } }),
+      undefined,
+      NOW_MS
+    );
+    expect(withLayout.ok).toBe(true);
+    if (withLayout.ok) {
+      expect(withLayout.data.settings?.home_layout).toEqual(customLayout);
+    }
+
+    const legacySettings = { ...DEFAULT_SETTINGS } as Record<string, unknown>;
+    delete legacySettings.home_layout;
+    const legacyRes = validateBackupText(
+      makeValidBackupJson({ settings: legacySettings }),
+      undefined,
+      NOW_MS
+    );
+    expect(legacyRes.ok).toBe(true);
+  });
+
+  it("拒絕重複 ID 或全部隱藏之 home_layout", () => {
+    const dupRes = validateBackupText(
+      makeValidBackupJson({
+        settings: {
+          home_layout: [
+            { id: "hero", visible: true },
+            { id: "hero", visible: true },
+            { id: "calendar", visible: true },
+            { id: "dayPanel", visible: true },
+          ],
+        },
+      }),
+      undefined,
+      NOW_MS
+    );
+    expect(dupRes.ok).toBe(false);
+    if (!dupRes.ok) {
+      expect(dupRes.errors.some((e) => e.includes("重複"))).toBe(true);
+    }
+
+    const allHiddenRes = validateBackupText(
+      makeValidBackupJson({
+        settings: {
+          home_layout: [
+            { id: "hero", visible: false },
+            { id: "weather", visible: false },
+            { id: "calendar", visible: false },
+            { id: "dayPanel", visible: false },
+          ],
+        },
+      }),
+      undefined,
+      NOW_MS
+    );
+    expect(allHiddenRes.ok).toBe(false);
+    if (!allHiddenRes.ok) {
+      expect(allHiddenRes.errors.some((e) => e.includes("至少需保留一個"))).toBe(true);
+    }
+  });
+
   it("拒絕非法 settings 值", () => {
     const res = validateBackupText(
       makeValidBackupJson({

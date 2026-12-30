@@ -18,6 +18,15 @@ export type WeatherRegion = "北部" | "中部" | "南部" | "東部" | "離島"
 /** 天氣地點名稱（執行期由 cities.json 與 isValidWeatherCity 校驗） */
 export type WeatherCity = string;
 
+/** 主頁可自訂排序與顯示／隱藏的區塊識別碼 */
+export type HomeBlockId = "hero" | "weather" | "calendar" | "dayPanel";
+
+/** 單一主頁區塊配置 */
+export interface HomeBlockConfig {
+  id: HomeBlockId;
+  visible: boolean;
+}
+
 /** 行程資料表對應型別（對應 SQLite events 表） */
 export interface CalendarEvent {
   id: string;
@@ -53,6 +62,7 @@ export interface AppSettings {
   muted: boolean;
   reduce_motion: boolean;
   default_reminder_minutes: ReminderMinutes;
+  home_layout: HomeBlockConfig[];
 }
 
 /** 假日資料表對應型別（對應 SQLite holidays 表） */

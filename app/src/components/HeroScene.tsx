@@ -116,8 +116,8 @@ export function HeroScene({
       ref={heroRef}
       className="hero"
       style={{
-        height: `${HERO_HEIGHT_PX}px`,
         background: `linear-gradient(rgba(255,255,255,0.10), rgba(0,0,0,0.20)), ${theme.ground}`,
+        ["--hero-h" as string]: `${HERO_HEIGHT_PX}px`,
         ["--strip" as string]: `${GROUND_STRIP_PX}px`,
       }}
       aria-label={`${monthIndex + 1} 月主題場景：${theme.title}`}

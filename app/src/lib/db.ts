@@ -15,6 +15,7 @@ import { DEFAULT_SETTINGS, SQLITE_DB_NAME } from "./constants";
 import { generateEventId, type EventFormInput } from "./events";
 import { getBundledHolidays } from "./holidays";
 import { dedupeImportedEvents } from "./ics";
+import { normalizeHomeLayout } from "./layout";
 import type { CachedWeather, WeatherPayload } from "./weather";
 
 /** 判斷目前是否執行於 Tauri 原生容器環境 */
@@ -178,10 +179,15 @@ export async function getSettings(): Promise<AppSettings> {
         // 單筆 JSON 損壞時保留預設值
       }
     }
+    merged.home_layout = normalizeHomeLayout(merged.home_layout);
     return merged as unknown as AppSettings;
   }
   const saved = readLocalJson<Partial<AppSettings>>(LS_SETTINGS_KEY, {});
-  return { ...DEFAULT_SETTINGS, ...saved };
+  return {
+    ...DEFAULT_SETTINGS,
+    ...saved,
+    home_layout: normalizeHomeLayout(saved.home_layout),
+  };
 }
 
 /** 更新單筆設定值 */
@@ -661,9 +667,10 @@ export async function replaceAllFromBackup(
       ][];
       for (const [key, value] of entries) {
         if (value !== undefined) {
+          const safeValue = key === "home_layout" ? normalizeHomeLayout(value) : value;
           await sqliteDb.execute(
             "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
-            [key, JSON.stringify(value)]
+            [key, JSON.stringify(safeValue)]
           );
         }
       }
@@ -676,7 +683,9 @@ export async function replaceAllFromBackup(
   writeLocalJson<CalendarEvent[]>(LS_EVENTS_KEY, [...events]);
   if (settingsPatch) {
     const current = readLocalJson<AppSettings>(LS_SETTINGS_KEY, { ...DEFAULT_SETTINGS });
-    writeLocalJson<AppSettings>(LS_SETTINGS_KEY, { ...current, ...settingsPatch });
+    const merged: AppSettings = { ...current, ...settingsPatch };
+    merged.home_layout = normalizeHomeLayout(merged.home_layout);
+    writeLocalJson<AppSettings>(LS_SETTINGS_KEY, merged);
   }
   return getSettings();
 }

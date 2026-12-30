@@ -29,6 +29,7 @@ import {
 } from "./lib/db";
 import { isReminderInPast, isValidDateKey, type EventFormInput } from "./lib/events";
 import { createBundledHolidayMap } from "./lib/holidays";
+import { normalizeHomeLayout, splitLandscapeColumns } from "./lib/layout";
 import { addDays, formatDateKey } from "./lib/lunar";
 import {
   DEFAULT_WEATHER_CITY,
@@ -56,8 +57,31 @@ import type {
   CalendarEvent,
   DayEventCount,
   HolidayRecord,
+  HomeBlockId,
   WeatherCity,
 } from "./types";
+
+/** 橫式／寬螢幕雙欄條件：橫向且寬度 >= 640px，或任意方向寬度 >= 768px */
+const LANDSCAPE_DUAL_QUERY = "(orientation: landscape) and (min-width: 640px), (min-width: 768px)";
+
+/** 偵測目前視窗是否應啟用橫式雙欄桌曆版面 */
+function useIsLandscapeDual(): boolean {
+  const [isDual, setIsDual] = useState<boolean>(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return false;
+    return window.matchMedia(LANDSCAPE_DUAL_QUERY).matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia(LANDSCAPE_DUAL_QUERY);
+    const onChange = (ev: MediaQueryListEvent) => setIsDual(ev.matches);
+    setIsDual(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  return isDual;
+}
 
 /** 取得目前本地零時日期物件 */
 function getLocalToday(): Date {
@@ -73,6 +97,7 @@ function parseDateKey(dateKey: string): Date {
 
 export function App() {
   const isNative = useMemo(() => isTauriRuntime(), []);
+  const isLandscapeDual = useIsLandscapeDual();
 
   const [today, setToday] = useState<Date>(() => getLocalToday());
   const [viewYear, setViewYear] = useState<number>(() => getLocalToday().getFullYear());
@@ -599,6 +624,16 @@ export function App() {
   const wxMode: WeatherReactionMode = liveWeatherInfo ? liveWeatherInfo.mode : "default";
   const wxCold = weatherData ? isColdWeather(weatherData.payload.current.temp) : false;
 
+  const homeLayout = useMemo(
+    () => normalizeHomeLayout(settings.home_layout),
+    [settings.home_layout]
+  );
+  const isWeatherCardVisible = homeLayout.some((b) => b.id === "weather" && b.visible);
+  const landscapeColumns = useMemo(
+    () => splitLandscapeColumns(homeLayout),
+    [homeLayout]
+  );
+
   const weatherChip: HeroWeatherChip | null =
     weatherData && liveWeatherInfo
       ? {
@@ -607,7 +642,14 @@ export function App() {
           label: liveWeatherInfo.label,
           icon: liveWeatherInfo.icon,
           onClick: () => {
-            weatherCardRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            if (isWeatherCardVisible) {
+              weatherCardRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            } else {
+              const cur = weatherData.payload.current;
+              showToast(
+                `${weatherData.payload.city} ${Math.round(cur.temp)}°C ${liveWeatherInfo.label}・體感 ${Math.round(cur.apparentTemp)}°・濕度 ${cur.humidity}%`
+              );
+            }
           },
         }
       : null;
@@ -616,6 +658,74 @@ export function App() {
     viewYear !== today.getFullYear() ||
     viewMonth !== today.getMonth() ||
     formatDateKey(selectedDate) !== formatDateKey(today);
+
+  const renderHomeBlock = (id: HomeBlockId) => {
+    switch (id) {
+      case "hero":
+        return (
+          <HeroScene
+            key="hero"
+            monthIndex={viewMonth}
+            showTodayButton={showTodayButton}
+            muted={settings.muted}
+            reduceMotion={settings.reduce_motion}
+            wxMode={wxMode}
+            isCold={wxCold}
+            weatherChip={weatherChip}
+            actionSignal={catActionSignal}
+            onShiftMonth={handleShiftMonth}
+            onGoToday={handleGoToday}
+            onToggleMute={() => handleUpdateSetting("muted", !settings.muted)}
+          />
+        );
+      case "weather":
+        return (
+          <WeatherCard
+            key="weather"
+            ref={weatherCardRef}
+            city={activeCity}
+            weather={weatherData}
+            loading={weatherLoading}
+            locating={locating}
+            errorMsg={weatherError}
+            onLocate={handleLocateWeather}
+            onRefresh={() => loadWeatherForCity(activeCity, { force: true, react: true })}
+          />
+        );
+      case "calendar":
+        return (
+          <CalendarGrid
+            key="calendar"
+            viewYear={viewYear}
+            viewMonth={viewMonth}
+            today={today}
+            selectedDate={selectedDate}
+            settings={settings}
+            holidayMap={holidayMap}
+            eventCounts={eventCounts}
+            onShiftMonth={handleShiftMonth}
+            onJumpToMonth={handleJumpToMonth}
+            onSelectDate={handleSelectDate}
+          />
+        );
+      case "dayPanel":
+        return (
+          <DayPanel
+            key="dayPanel"
+            selectedDate={selectedDate}
+            settings={settings}
+            holidayMap={holidayMap}
+            dayEvents={dayEvents}
+            showNotifDisabledTag={notifStatus.available && !notifStatus.granted}
+            recentlyStampedId={recentlyStampedId}
+            onAddEvent={handleOpenAdd}
+            onEditEvent={handleOpenEdit}
+            onToggleDone={handleToggleDone}
+            onRequestDelete={setDeleteTarget}
+          />
+        );
+    }
+  };
 
   return (
     <div className="app-shell">
@@ -643,57 +753,27 @@ export function App() {
         </div>
       ) : null}
 
-      <main className="app-main">
-        <HeroScene
-          monthIndex={viewMonth}
-          showTodayButton={showTodayButton}
-          muted={settings.muted}
-          reduceMotion={settings.reduce_motion}
-          wxMode={wxMode}
-          isCold={wxCold}
-          weatherChip={weatherChip}
-          actionSignal={catActionSignal}
-          onShiftMonth={handleShiftMonth}
-          onGoToday={handleGoToday}
-          onToggleMute={() => handleUpdateSetting("muted", !settings.muted)}
-        />
-
-        <WeatherCard
-          ref={weatherCardRef}
-          city={activeCity}
-          weather={weatherData}
-          loading={weatherLoading}
-          locating={locating}
-          errorMsg={weatherError}
-          onLocate={handleLocateWeather}
-          onRefresh={() => loadWeatherForCity(activeCity, { force: true, react: true })}
-        />
-
-        <CalendarGrid
-          viewYear={viewYear}
-          viewMonth={viewMonth}
-          today={today}
-          selectedDate={selectedDate}
-          settings={settings}
-          holidayMap={holidayMap}
-          eventCounts={eventCounts}
-          onShiftMonth={handleShiftMonth}
-          onJumpToMonth={handleJumpToMonth}
-          onSelectDate={handleSelectDate}
-        />
-
-        <DayPanel
-          selectedDate={selectedDate}
-          settings={settings}
-          holidayMap={holidayMap}
-          dayEvents={dayEvents}
-          showNotifDisabledTag={notifStatus.available && !notifStatus.granted}
-          recentlyStampedId={recentlyStampedId}
-          onAddEvent={handleOpenAdd}
-          onEditEvent={handleOpenEdit}
-          onToggleDone={handleToggleDone}
-          onRequestDelete={setDeleteTarget}
-        />
+      <main className={`app-main${isLandscapeDual ? " is-dual" : ""}`}>
+        {isLandscapeDual ? (
+          landscapeColumns.left.length > 0 && landscapeColumns.right.length > 0 ? (
+            <div className="app-columns">
+              <div className="app-col app-col-left">
+                {landscapeColumns.left.map((id) => renderHomeBlock(id))}
+              </div>
+              <div className="app-col app-col-right">
+                {landscapeColumns.right.map((id) => renderHomeBlock(id))}
+              </div>
+            </div>
+          ) : (
+            <div className="app-col-single">
+              {[...landscapeColumns.left, ...landscapeColumns.right].map((id) =>
+                renderHomeBlock(id)
+              )}
+            </div>
+          )
+        ) : (
+          homeLayout.filter((b) => b.visible).map((b) => renderHomeBlock(b.id))
+        )}
 
         {!isNative ? (
           <p className="app-pwa-footer" role="note">

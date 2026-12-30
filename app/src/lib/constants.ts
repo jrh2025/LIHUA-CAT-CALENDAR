@@ -2,6 +2,7 @@
 // 本檔案集中管理規格書與原型之間的定案調整，供 M1–M6 共用
 
 import type { AppSettings, FontSizeKey } from "../types";
+import { cloneDefaultHomeLayout } from "./layout";
 
 /** 正式 App 名稱（全 App 統一，對齊 README 決策紀錄） */
 export const APP_NAME = "小狸花陪你過日子";
@@ -63,6 +64,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   muted: false,
   reduce_motion: false,
   default_reminder_minutes: 10,
+  home_layout: cloneDefaultHomeLayout(),
 };
 
 /** 星期中文名稱（index 0 = 日） */

@@ -5,10 +5,12 @@ import type {
   CalendarEvent,
   EventCategory,
   FontSizeKey,
+  HomeBlockConfig,
   ReminderMinutes,
   WeatherCity,
 } from "../types";
 import { isValidDateKey } from "./events";
+import { HOME_BLOCK_IDS, isHomeBlockId } from "./layout";
 import { isValidWeatherCity } from "./weather";
 
 /** 備份格式識別名稱 */
@@ -171,6 +173,37 @@ function validateSettingsObject(
       out.default_reminder_minutes = r as ReminderMinutes;
     } else {
       pushError(errors, "設定 default_reminder_minutes 無效（僅支援 null／0／10／60／1440）");
+    }
+  }
+
+  if (raw.home_layout !== undefined) {
+    if (!Array.isArray(raw.home_layout) || raw.home_layout.length !== HOME_BLOCK_IDS.length) {
+      pushError(errors, `設定 home_layout 無效（須為包含 ${HOME_BLOCK_IDS.length} 個區塊的陣列）`);
+    } else {
+      const seen = new Set<string>();
+      const parsedLayout: HomeBlockConfig[] = [];
+      let valid = true;
+      for (const item of raw.home_layout) {
+        if (!isPlainObject(item) || !isHomeBlockId(item.id) || typeof item.visible !== "boolean") {
+          valid = false;
+          pushError(errors, "設定 home_layout 項目格式無效（須含合法 id 與布林 visible）");
+          break;
+        }
+        if (seen.has(item.id)) {
+          valid = false;
+          pushError(errors, "設定 home_layout 包含重複的區塊 id");
+          break;
+        }
+        seen.add(item.id);
+        parsedLayout.push({ id: item.id, visible: item.visible });
+      }
+      if (valid) {
+        if (parsedLayout.every((item) => !item.visible)) {
+          pushError(errors, "設定 home_layout 至少需保留一個顯示中的區塊");
+        } else {
+          out.home_layout = parsedLayout;
+        }
+      }
     }
   }
 

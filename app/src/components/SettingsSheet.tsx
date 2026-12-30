@@ -23,6 +23,14 @@ import {
   exportEventsToIcs,
   parseIcsToEvents,
 } from "../lib/ics";
+import {
+  HOME_BLOCK_META,
+  cloneDefaultHomeLayout,
+  isDefaultHomeLayout,
+  moveHomeBlock,
+  normalizeHomeLayout,
+  toggleHomeBlockVisible,
+} from "../lib/layout";
 import { WEATHER_CITY_GROUPS } from "../lib/weather";
 import {
   exportAndShareAndroidFile,
@@ -429,6 +437,27 @@ export function SettingsSheet({
     }
   };
 
+  const homeLayout = normalizeHomeLayout(settings.home_layout);
+  const homeLayoutIsDefault = isDefaultHomeLayout(homeLayout);
+
+  const handleMoveBlock = (id: (typeof homeLayout)[number]["id"], delta: -1 | 1) => {
+    onUpdateSetting("home_layout", moveHomeBlock(homeLayout, id, delta));
+  };
+
+  const handleToggleBlockVisible = (id: (typeof homeLayout)[number]["id"]) => {
+    const res = toggleHomeBlockVisible(homeLayout, id);
+    if (res.blockedLastVisible) {
+      onShowToast("至少需保留一個主頁區塊");
+      return;
+    }
+    onUpdateSetting("home_layout", res.layout);
+  };
+
+  const handleResetHomeLayout = () => {
+    onUpdateSetting("home_layout", cloneDefaultHomeLayout());
+    onShowToast("已恢復預設版面");
+  };
+
   return (
     <>
       <div
@@ -493,6 +522,68 @@ export function SettingsSheet({
                   );
                 })}
               </div>
+            </div>
+
+            {/* 主頁版面配置（排序與顯示／隱藏，支援橫式雙欄方案 A） */}
+            <div className="layout-card" aria-label="主頁版面配置">
+              <div className="spike-title">主頁版面配置</div>
+              <div className="spike-desc">
+                調整主頁區塊上下順序或隱藏不需要的區塊；手機橫放時會自動排成「左：場景＋天氣｜右：月曆＋行程」雙欄桌曆。
+              </div>
+              <ul className="layout-list">
+                {homeLayout.map((item, idx) => {
+                  const meta = HOME_BLOCK_META[item.id];
+                  return (
+                    <li
+                      key={item.id}
+                      className={`layout-item${item.visible ? "" : " is-hidden"}`}
+                    >
+                      <div className="layout-info">
+                        <div className="layout-name" id={`layout-${item.id}-label`}>
+                          {meta.label}
+                        </div>
+                        <div className="layout-desc">{meta.description}</div>
+                      </div>
+                      <div className="layout-controls">
+                        <button
+                          type="button"
+                          className="layout-move-btn"
+                          aria-label={`將${meta.label}上移`}
+                          disabled={idx === 0}
+                          onClick={() => handleMoveBlock(item.id, -1)}
+                        >
+                          ▲
+                        </button>
+                        <button
+                          type="button"
+                          className="layout-move-btn"
+                          aria-label={`將${meta.label}下移`}
+                          disabled={idx === homeLayout.length - 1}
+                          onClick={() => handleMoveBlock(item.id, 1)}
+                        >
+                          ▼
+                        </button>
+                        <button
+                          type="button"
+                          className={`switch-btn${item.visible ? " is-on" : ""}`}
+                          role="switch"
+                          aria-checked={item.visible}
+                          aria-labelledby={`layout-${item.id}-label`}
+                          onClick={() => handleToggleBlockVisible(item.id)}
+                        />
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              <button
+                type="button"
+                className="spike-btn layout-reset-btn"
+                disabled={homeLayoutIsDefault}
+                onClick={handleResetHomeLayout}
+              >
+                恢復預設版面
+              </button>
             </div>
 
             <ToggleRow
