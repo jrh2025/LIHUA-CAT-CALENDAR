@@ -10,7 +10,7 @@ export const APP_NAME = "小狸花陪你過日子";
 export const APP_SUBTITLE = "LIHUA CAT CALENDAR";
 
 /** 應用程式語意化版本號（對齊 package.json 與 tauri.conf.json） */
-export const APP_VERSION = "0.6.0";
+export const APP_VERSION = "0.7.0";
 
 /** SQLite 資料庫檔名 */
 export const SQLITE_DB_NAME = "sqlite:xiaolihua.db";

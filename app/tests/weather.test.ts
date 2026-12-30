@@ -4,9 +4,12 @@ import { describe, expect, it } from "vitest";
 import {
   WEATHER_CACHE_TTL_MS,
   WEATHER_CITIES,
+  WEATHER_CITY_GROUPS,
+  buildOpenMeteoUrl,
   findNearestCity,
   isCacheFresh,
   isColdWeather,
+  isValidWeatherCity,
   parseOpenMeteoResponse,
   wxInfo,
 } from "../src/lib/weather";
@@ -35,14 +38,44 @@ describe("WMO 天氣代碼與冷天閾值", () => {
   });
 });
 
-describe("五城市定位匹配與快取新鮮度", () => {
-  it("包含台灣五城市且預設找回最近城市", () => {
-    expect(WEATHER_CITIES.map((c) => c.name)).toEqual(["台南", "台北", "台中", "高雄", "花蓮"]);
+describe("台灣 22 縣市與海外熱門城市定位匹配與快取新鮮度", () => {
+  it("包含台灣 22 縣市與 11 個海外熱門城市（共 33 個地點）並正確分組", () => {
+    expect(WEATHER_CITIES).toHaveLength(33);
+    expect(WEATHER_CITY_GROUPS.map((g) => g.region)).toEqual([
+      "北部",
+      "中部",
+      "南部",
+      "東部",
+      "離島",
+      "海外熱門",
+    ]);
+    const groupedCount = WEATHER_CITY_GROUPS.reduce((sum, g) => sum + g.cities.length, 0);
+    expect(groupedCount).toBe(33);
+
+    expect(isValidWeatherCity("台南")).toBe(true);
+    expect(isValidWeatherCity("澎湖")).toBe(true);
+    expect(isValidWeatherCity("連江")).toBe(true);
+    expect(isValidWeatherCity("東京")).toBe(true);
+    expect(isValidWeatherCity("大阪")).toBe(true);
+    expect(isValidWeatherCity("首爾")).toBe(true);
+    expect(isValidWeatherCity("火星")).toBe(false);
+  });
+
+  it("依經緯度匹配最近縣市或海外熱門城市", () => {
     expect(findNearestCity(22.99, 120.21)).toBe("台南");
     expect(findNearestCity(25.04, 121.55)).toBe("台北");
     expect(findNearestCity(24.15, 120.67)).toBe("台中");
     expect(findNearestCity(22.63, 120.3)).toBe("高雄");
     expect(findNearestCity(23.99, 121.6)).toBe("花蓮");
+    expect(findNearestCity(23.57, 119.58)).toBe("澎湖");
+    expect(findNearestCity(35.68, 139.65)).toBe("東京");
+    expect(findNearestCity(37.56, 126.98)).toBe("首爾");
+  });
+
+  it("Open-Meteo 查詢 URL 使用 timezone=auto 以支援海外城市時區", () => {
+    const url = buildOpenMeteoUrl("東京");
+    expect(url).toContain("timezone=auto");
+    expect(url).toContain("latitude=35.6762");
   });
 
   it("30 分鐘內視為新鮮快取，超過則需背景重抓", () => {

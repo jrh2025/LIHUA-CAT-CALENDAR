@@ -59,9 +59,25 @@ export interface NativeCalendarInsertResult {
   reason: string | null;
 }
 
+/** 原生 Android 桌面小工具放置狀態與是否支援一鍵加入桌面 */
+export interface WidgetSummaryResult {
+  available: boolean;
+  placedCount: number;
+  pinSupported: boolean;
+}
+
+/** 原生 Android 請求釘選小工具到桌面的結果 */
+export interface PinWidgetResult {
+  available: boolean;
+  ok: boolean;
+  supported: boolean;
+}
+
 interface XiaolihuaNativeInterface {
   refreshWidgets?: () => string;
   inspectSqliteForWidget?: () => string;
+  getWidgetSummary?: () => string;
+  requestPinWidget?: (size: string) => string;
   rescheduleReminders?: () => string;
   getNotificationStatus?: () => string;
   requestNotificationPermission?: () => boolean;
@@ -149,6 +165,42 @@ export function inspectAndroidWidgetSqlite(): WidgetBridgeResult {
     return unavailableWidgetResult();
   }
   return parseNativeResult(fn.call(window.XiaolihuaNative));
+}
+
+/** 取得目前桌面上已放置的小工具數量與是否支援一鍵加入桌面 */
+export function getAndroidWidgetSummary(): WidgetSummaryResult {
+  const fn = window.XiaolihuaNative?.getWidgetSummary;
+  if (typeof fn !== "function") {
+    return { available: false, placedCount: 0, pinSupported: false };
+  }
+  try {
+    const parsed = JSON.parse(fn.call(window.XiaolihuaNative)) as Partial<WidgetSummaryResult>;
+    return {
+      available: true,
+      placedCount: typeof parsed.placedCount === "number" ? parsed.placedCount : 0,
+      pinSupported: Boolean(parsed.pinSupported),
+    };
+  } catch {
+    return { available: true, placedCount: 0, pinSupported: false };
+  }
+}
+
+/** 呼叫 Android 原生 API 請求將 2×2 或 4×2 小工具加到桌面 */
+export function requestPinAndroidWidget(size: "2x2" | "4x2"): PinWidgetResult {
+  const fn = window.XiaolihuaNative?.requestPinWidget;
+  if (typeof fn !== "function") {
+    return { available: false, ok: false, supported: false };
+  }
+  try {
+    const parsed = JSON.parse(fn.call(window.XiaolihuaNative, size)) as Partial<PinWidgetResult>;
+    return {
+      available: true,
+      ok: Boolean(parsed.ok),
+      supported: Boolean(parsed.supported),
+    };
+  } catch {
+    return { available: true, ok: false, supported: false };
+  }
 }
 
 /** 觸發原生 AlarmManager 全量重排未來 30 天行程提醒 */

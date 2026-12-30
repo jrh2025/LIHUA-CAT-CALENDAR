@@ -1,9 +1,8 @@
-// 天氣資訊卡片元件（目前天氣、五城市切換、粗略定位、未來 7 天預報與離線快取提示）
+// 天氣資訊卡片元件（方案 A：僅顯示目前地點天氣與小巧定位／更新按鈕，地點清單統一移至設定頁）
 
 import { forwardRef } from "react";
 import { WEEK_LABELS } from "../lib/constants";
 import {
-  WEATHER_CITIES,
   formatUpdatedTime,
   wxInfo,
   type CachedWeather,
@@ -17,13 +16,12 @@ interface WeatherCardProps {
   loading: boolean;
   locating: boolean;
   errorMsg: string | null;
-  onSelectCity: (city: WeatherCity) => void;
   onLocate: () => void;
   onRefresh: () => void;
 }
 
 export const WeatherCard = forwardRef<HTMLElement, WeatherCardProps>(function WeatherCard(
-  { city, weather, loading, locating, errorMsg, onSelectCity, onLocate, onRefresh },
+  { city, weather, loading, locating, errorMsg, onLocate, onRefresh },
   ref
 ) {
   const current = weather?.payload.current;
@@ -39,18 +37,29 @@ export const WeatherCard = forwardRef<HTMLElement, WeatherCardProps>(function We
           <div className="wx-main">
             <div className="wx-temp-row">
               <span className="wx-temp">{Math.round(current.temp)}°C</span>
-              <button
-                type="button"
-                className="wx-refresh-btn"
-                disabled={loading}
-                aria-label="更新天氣資料"
-                onClick={onRefresh}
-              >
-                {loading ? "更新中…" : "更新"}
-              </button>
+              <div className="wx-actions">
+                <button
+                  type="button"
+                  className="wx-loc-btn"
+                  disabled={locating}
+                  aria-label="定位目前所在縣市"
+                  onClick={onLocate}
+                >
+                  {locating ? "定位中…" : "定位"}
+                </button>
+                <button
+                  type="button"
+                  className="wx-refresh-btn"
+                  disabled={loading}
+                  aria-label="更新天氣資料"
+                  onClick={onRefresh}
+                >
+                  {loading ? "更新中…" : "更新"}
+                </button>
+              </div>
             </div>
             <div className="wx-cond">
-              {city}・{currentInfo.label}
+              目前地點：{city}・{currentInfo.label}
             </div>
             <div className="wx-meta">
               <span className="wx-meta-item">體感 {Math.round(current.apparentTemp)}°</span>
@@ -62,41 +71,25 @@ export const WeatherCard = forwardRef<HTMLElement, WeatherCardProps>(function We
       ) : (
         <div className="wx-empty">
           <div className="wx-empty-text">
-            {loading ? "正在取得天氣資料…" : "天氣暫時無法取得"}
+            {loading ? `正在取得「${city}」天氣資料…` : `「${city}」天氣暫時無法取得`}
           </div>
           {!loading ? (
-            <button type="button" className="wx-retry-btn" onClick={onRefresh}>
-              重新嘗試
-            </button>
+            <div className="wx-empty-actions">
+              <button
+                type="button"
+                className="wx-loc-btn"
+                disabled={locating}
+                onClick={onLocate}
+              >
+                {locating ? "定位中…" : "定位"}
+              </button>
+              <button type="button" className="wx-retry-btn" onClick={onRefresh}>
+                重新嘗試
+              </button>
+            </div>
           ) : null}
         </div>
       )}
-
-      {/* 五城市切換＋定位按鈕 */}
-      <div className="wx-cities" role="group" aria-label="切換天氣城市">
-        {WEATHER_CITIES.map((c) => {
-          const active = c.name === city;
-          return (
-            <button
-              key={c.name}
-              type="button"
-              className={`wx-city-btn${active ? " is-active" : ""}`}
-              aria-pressed={active}
-              onClick={() => onSelectCity(c.name)}
-            >
-              {c.name}
-            </button>
-          );
-        })}
-        <button
-          type="button"
-          className="wx-city-btn is-loc"
-          disabled={locating}
-          onClick={onLocate}
-        >
-          {locating ? "定位中…" : "定位"}
-        </button>
-      </div>
 
       {/* 未來 7 天預報（獨立水平捲動，避免 320px 整頁溢出） */}
       {weather && weather.payload.daily.length > 0 ? (
@@ -126,7 +119,7 @@ export const WeatherCard = forwardRef<HTMLElement, WeatherCardProps>(function We
 
       <div className="wx-note">
         {weather ? `更新於 ${formatUpdatedTime(weather.fetchedAt)}・` : ""}
-        資料來源 Open-Meteo・小狸花貓住台南，預設顯示台南天氣
+        資料來源 Open-Meteo・想切換其他縣市或海外城市請至「設定」調整
       </div>
     </section>
   );

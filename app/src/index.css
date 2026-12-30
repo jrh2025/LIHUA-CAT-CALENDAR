@@ -419,7 +419,31 @@ button:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.wx-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.wx-loc-btn {
+  min-height: 36px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid #9ec8be;
+  background: #eef7f4;
+  color: var(--teal);
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.wx-loc-btn:disabled {
+  opacity: 0.65;
 }
 
 .wx-temp {
@@ -477,52 +501,25 @@ button:focus-visible {
   color: var(--sub);
 }
 
-.wx-retry-btn {
+.wx-empty-actions {
   margin-top: 8px;
-  min-height: 40px;
-  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wx-retry-btn {
+  min-height: 36px;
+  padding: 0 14px;
   border-radius: 999px;
   border: 1px solid var(--accent);
   background: #fdeee9;
   color: var(--accent);
-  font-size: 13.5px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.wx-cities {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 10px;
-}
-
-.wx-city-btn {
-  border: 1px solid var(--line);
-  background: var(--card-soft);
-  color: var(--sub);
-  border-radius: 999px;
-  padding: 0 11px;
-  min-height: 36px;
   font-size: 13px;
   font-weight: 700;
   white-space: nowrap;
-}
-
-.wx-city-btn.is-active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #ffffff;
-}
-
-.wx-city-btn.is-loc {
-  color: var(--teal);
-  border-color: #9ec8be;
-  background: #eef7f4;
-}
-
-.wx-city-btn:disabled {
-  opacity: 0.65;
 }
 
 /* 未來 7 天預報獨立橫向捲動容器，避免 320px 整頁溢出 */
@@ -634,7 +631,7 @@ button:focus-visible {
   left: 12px;
   bottom: 8px;
   height: 42px;
-  padding: 0 15px;
+  padding: 0 13px;
   border-radius: 999px;
   border: none;
   background: rgba(255, 253, 248, 0.95);
@@ -646,10 +643,37 @@ button:focus-visible {
   z-index: 6;
 }
 
-.hero-sound-btn {
+.hero-strip-right {
   position: absolute;
   right: 12px;
   bottom: 8px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hero-clock {
+  height: 42px;
+  padding: 0 13px;
+  border-radius: 999px;
+  background: rgba(255, 253, 248, 0.95);
+  color: #5c3310;
+  font-size: 16px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px rgba(40, 24, 4, 0.22);
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
+}
+
+.hero-sound-btn {
+  flex: none;
   width: 42px;
   height: 42px;
   border-radius: 50%;
@@ -1424,6 +1448,37 @@ button:focus-visible {
 }
 
 /* M5 Widget SQLite 前置驗證卡片 */
+.widget-guide-card {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+}
+
+.widget-guide-status {
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: #f5efe3;
+  color: var(--teal);
+  font-size: calc(12.5px * min(var(--fs), 1.12));
+  font-weight: 700;
+}
+
+.widget-pin-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.widget-guide-tip {
+  margin-top: 8px;
+  font-size: calc(12px * min(var(--fs), 1.1));
+  color: var(--sub);
+  line-height: 1.5;
+}
+
 .spike-card {
   margin-top: 12px;
   padding: 12px;
@@ -1886,6 +1941,11 @@ button:focus-visible {
   border-radius: 999px;
   padding: 2px 8px;
   white-space: nowrap;
+}
+
+.about-ver-btn {
+  border: none;
+  line-height: 1.4;
 }
 
 .about-list {

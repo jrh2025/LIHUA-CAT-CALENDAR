@@ -12,8 +12,11 @@ export type ReminderMinutes = null | 0 | 10 | 60 | 1440;
 /** 假日／民俗日／補假／補班類型 */
 export type HolidayType = "national" | "folk" | "makeup" | "workday";
 
-/** 天氣城市名稱 */
-export type WeatherCity = "台南" | "台北" | "台中" | "高雄" | "花蓮";
+/** 天氣地點分區 */
+export type WeatherRegion = "北部" | "中部" | "南部" | "東部" | "離島" | "海外熱門";
+
+/** 天氣地點名稱（執行期由 cities.json 與 isValidWeatherCity 校驗） */
+export type WeatherCity = string;
 
 /** 行程資料表對應型別（對應 SQLite events 表） */
 export interface CalendarEvent {

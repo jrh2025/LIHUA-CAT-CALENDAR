@@ -2,7 +2,9 @@ package tw.xiaolihua.calendar
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.appwidget.AppWidgetManager
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -23,6 +25,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import java.io.File
 import tw.xiaolihua.calendar.reminder.ReminderScheduler
+import tw.xiaolihua.calendar.widget.LihuaSmallWidgetProvider
 import tw.xiaolihua.calendar.widget.LihuaWidgetProvider
 import tw.xiaolihua.calendar.widget.WidgetDbReader
 import tw.xiaolihua.calendar.widget.WidgetMidnightScheduler
@@ -47,6 +50,46 @@ private class XiaolihuaJsBridge(
     fun inspectSqliteForWidget(): String {
         val snapshot = WidgetDbReader.readSnapshot(appContext)
         return WidgetDbReader.toJsonString(snapshot)
+    }
+
+    /** 取得目前桌面小工具放置數量與系統是否支援一鍵釘選加入桌面（Android 8.0+） */
+    @JavascriptInterface
+    fun getWidgetSummary(): String {
+        return try {
+            val placedCount = LihuaWidgetProvider.getPlacedCount(appContext)
+            val pinSupported = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                AppWidgetManager.getInstance(appContext).isRequestPinAppWidgetSupported
+            } else {
+                false
+            }
+            "{\"placedCount\":$placedCount,\"pinSupported\":$pinSupported}"
+        } catch (_: Exception) {
+            "{\"placedCount\":0,\"pinSupported\":false}"
+        }
+    }
+
+    /** 引導系統將指定尺寸（2x2 或 4x2）的小工具釘選到手機桌面 */
+    @JavascriptInterface
+    fun requestPinWidget(size: String): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return "{\"ok\":false,\"supported\":false}"
+        }
+        return try {
+            val manager = AppWidgetManager.getInstance(appContext)
+            if (!manager.isRequestPinAppWidgetSupported) {
+                return "{\"ok\":false,\"supported\":false}"
+            }
+            val providerClass = if (size == "2x2") {
+                LihuaSmallWidgetProvider::class.java
+            } else {
+                LihuaWidgetProvider::class.java
+            }
+            val component = ComponentName(appContext, providerClass)
+            val ok = manager.requestPinAppWidget(component, null, null)
+            "{\"ok\":$ok,\"supported\":true}"
+        } catch (_: Exception) {
+            "{\"ok\":false,\"supported\":false}"
+        }
     }
 
     /** 全量重排未來 30 天行程提醒並回傳 JSON 結果 */

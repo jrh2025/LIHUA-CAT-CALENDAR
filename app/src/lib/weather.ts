@@ -1,16 +1,22 @@
-// 天氣核心模組：Open-Meteo 免金鑰串接、五城市座標、WMO 代碼對照、快取新鮮度與 429 退避（M4）
+// 天氣核心模組：Open-Meteo 免金鑰串接、台灣 22 縣市與海外熱門城市、WMO 代碼對照、快取新鮮度與 429 退避（M4）
 // 依 docs/04-天氣模組.md 定案：預設台南、冷天閾值 12°C（引用 constants.ts）
 
 import citiesJson from "../data/cities.json";
-import type { WeatherCity } from "../types";
+import type { WeatherCity, WeatherRegion } from "../types";
 import type { WeatherReactionMode } from "./catMachine";
 import { COLD_TEMP_THRESHOLD_C } from "./constants";
 import { saveWeatherCache } from "./db";
 
 export interface CityInfo {
   name: WeatherCity;
+  region: WeatherRegion;
   lat: number;
   lon: number;
+}
+
+export interface CityGroup {
+  region: WeatherRegion;
+  cities: readonly CityInfo[];
 }
 
 interface CitiesFile {
@@ -64,8 +70,24 @@ export interface CachedWeather {
 /** 預設城市（小狸花貓住台南） */
 export const DEFAULT_WEATHER_CITY: WeatherCity = "台南";
 
-/** 五個支援城市座標清單（源自 data/cities.json） */
+/** 支援的所有天氣地點清單（台灣 22 縣市＋海外熱門城市，源自 data/cities.json） */
 export const WEATHER_CITIES: readonly CityInfo[] = (citiesJson as CitiesFile).cities;
+
+/** 天氣地點分區顯示順序 */
+const REGION_ORDER: readonly WeatherRegion[] = [
+  "北部",
+  "中部",
+  "南部",
+  "東部",
+  "離島",
+  "海外熱門",
+];
+
+/** 依分區整理的地點群組（供設定頁下拉選單 optgroup 使用） */
+export const WEATHER_CITY_GROUPS: readonly CityGroup[] = REGION_ORDER.map((region) => ({
+  region,
+  cities: WEATHER_CITIES.filter((c) => c.region === region),
+})).filter((group) => group.cities.length > 0);
 
 /** 天氣快取新鮮度：30 分鐘內不重抓 */
 export const WEATHER_CACHE_TTL_MS = 30 * 60 * 1000;
@@ -88,14 +110,18 @@ export function isColdWeather(tempC: number): boolean {
   return tempC <= COLD_TEMP_THRESHOLD_C;
 }
 
-/** 驗證字串是否為支援的五個城市之一 */
+/** 驗證字串是否為支援的天氣地點之一 */
 export function isValidWeatherCity(city: string): city is WeatherCity {
   return WEATHER_CITIES.some((c) => c.name === city);
 }
 
 /** 取得城市座標資訊，查無時回傳預設台南 */
 export function getCityInfo(city: WeatherCity): CityInfo {
-  return WEATHER_CITIES.find((c) => c.name === city) ?? WEATHER_CITIES[0];
+  return (
+    WEATHER_CITIES.find((c) => c.name === city) ??
+    WEATHER_CITIES.find((c) => c.name === DEFAULT_WEATHER_CITY) ??
+    WEATHER_CITIES[0]
+  );
 }
 
 /** WMO weather_code 對照表（對齊 docs/04 第 1.3 節） */
@@ -114,7 +140,7 @@ export function wxInfo(code: number): WeatherInfo {
   return { label: "多雲", icon: "cloud", mode: "cloud" };
 }
 
-/** 依經緯度尋找五個城市中距離最近者（僅本地計算，不上傳或儲存位置歷史） */
+/** 依經緯度尋找所有支援地點中距離最近者（僅本地計算，不上傳或儲存位置歷史） */
 export function findNearestCity(lat: number, lon: number): WeatherCity {
   let best: WeatherCity = DEFAULT_WEATHER_CITY;
   let bestDist = Number.POSITIVE_INFINITY;
@@ -157,7 +183,7 @@ export function buildOpenMeteoUrl(city: WeatherCity): string {
     current:
       "temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m",
     daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
-    timezone: "Asia/Taipei",
+    timezone: "auto",
     forecast_days: "7",
   });
   return `https://api.open-meteo.com/v1/forecast?${params.toString()}`;

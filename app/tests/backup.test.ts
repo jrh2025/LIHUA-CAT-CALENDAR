@@ -109,6 +109,19 @@ describe("JSON 備份匯出與還原驗證", () => {
     }
   });
 
+  it("支援台灣新縣市與海外熱門城市之備份設定校驗", () => {
+    for (const city of ["澎湖", "連江", "東京", "大阪", "首爾"]) {
+      const raw = makeValidBackupJson({
+        settings: { ...DEFAULT_SETTINGS, weather_city: city },
+      });
+      const res = validateBackupText(raw, undefined, NOW_MS);
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        expect(res.data.settings?.weather_city).toBe(city);
+      }
+    }
+  });
+
   it("拒絕非法 settings 值", () => {
     const res = validateBackupText(
       makeValidBackupJson({

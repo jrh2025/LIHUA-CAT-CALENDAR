@@ -161,7 +161,7 @@ function validateSettingsObject(
     if (typeof raw.weather_city === "string" && isValidWeatherCity(raw.weather_city)) {
       out.weather_city = raw.weather_city as WeatherCity;
     } else {
-      pushError(errors, "設定 weather_city 無效（僅支援台南／台北／台中／高雄／花蓮）");
+      pushError(errors, "設定 weather_city 無效（不支援的天氣地點）");
     }
   }
 

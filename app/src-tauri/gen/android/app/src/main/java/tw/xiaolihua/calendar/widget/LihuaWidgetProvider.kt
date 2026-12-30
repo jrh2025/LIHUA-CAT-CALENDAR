@@ -74,6 +74,18 @@ class LihuaWidgetProvider : AppWidgetProvider() {
         private val WEEK_NAMES = arrayOf("日", "一", "二", "三", "四", "五", "六")
         private const val WIDE_THRESHOLD_DP = 210
 
+        /** 取得目前桌面上實際已放置的 2×2 與 4×2 小工具總數量 */
+        fun getPlacedCount(context: Context): Int {
+            val manager = AppWidgetManager.getInstance(context)
+            val wideIds = manager.getAppWidgetIds(
+                ComponentName(context, LihuaWidgetProvider::class.java)
+            )
+            val smallIds = manager.getAppWidgetIds(
+                ComponentName(context, LihuaSmallWidgetProvider::class.java)
+            )
+            return wideIds.size + smallIds.size
+        }
+
         /** 相容舊呼叫入口：更新所有 2×2 與 4×2 桌面小工具實例 */
         fun triggerUpdate(context: Context): Int {
             return triggerAllUpdates(context)

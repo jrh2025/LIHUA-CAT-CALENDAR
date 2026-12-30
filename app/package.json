@@ -1,7 +1,7 @@
 {
   "name": "xiaolihua-calendar",
   "private": true,
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "小狸花陪你過日子 — 有角色陪伴的台灣在地月曆",
   "type": "module",
   "scripts": {

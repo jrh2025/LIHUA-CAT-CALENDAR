@@ -1,6 +1,6 @@
-// 設定底部抽屜元件（含 M2 提醒設定、M4 城市切換、M5 小工具診斷、M6 JSON 備份／Google 日曆 .ics／關於頁／PWA 降級說明）
+// 設定底部抽屜元件（含 M2 提醒設定、分區天氣地點、親切版桌面小工具、M6 JSON 備份／Google 日曆 .ics／關於頁／隱藏開發者除錯工具）
 
-import { useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import {
   buildBackupFilename,
   buildBackupPayload,
@@ -23,18 +23,21 @@ import {
   exportEventsToIcs,
   parseIcsToEvents,
 } from "../lib/ics";
-import { WEATHER_CITIES } from "../lib/weather";
+import { WEATHER_CITY_GROUPS } from "../lib/weather";
 import {
   exportAndShareAndroidFile,
+  getAndroidWidgetSummary,
   getRustSqlitePath,
   inspectAndroidWidgetSqlite,
   openAndroidExactAlarmSettings,
   openAndroidNotificationSettings,
   requestAndroidNotificationPermission,
+  requestPinAndroidWidget,
   syncNativeAfterEventChange,
   type NotificationStatusResult,
   type ReminderRescheduleResult,
   type WidgetBridgeResult,
+  type WidgetSummaryResult,
 } from "../lib/widgetBridge";
 import type {
   AppSettings,
@@ -128,11 +131,28 @@ export function SettingsSheet({
   onShowToast,
   onClose,
 }: SettingsSheetProps) {
+  const [widgetSummary, setWidgetSummary] = useState<WidgetSummaryResult>(() =>
+    getAndroidWidgetSummary()
+  );
+  const [widgetSyncBusy, setWidgetSyncBusy] = useState(false);
+
+  // 隱藏開發者除錯工具（在「關於」區塊連續點擊版本號 5 下開啟）
+  const [devToolsOpen, setDevToolsOpen] = useState(false);
+  const verTapCountRef = useRef(0);
+  const verTapTimeRef = useRef(0);
+
   const [spikeBusy, setSpikeBusy] = useState(false);
   const [rustDbPath, setRustDbPath] = useState<string | null>(null);
   const [bridgeResult, setBridgeResult] = useState<WidgetBridgeResult | null>(null);
   const [reminderResult, setReminderResult] = useState<ReminderRescheduleResult | null>(null);
   const [spikeHint, setSpikeHint] = useState<string | null>(null);
+
+  // 每次開啟設定頁時刷新桌面小工具放置狀態
+  useEffect(() => {
+    if (open) {
+      setWidgetSummary(getAndroidWidgetSummary());
+    }
+  }, [open]);
 
   // M6 JSON 備份狀態
   const jsonInputRef = useRef<HTMLInputElement>(null);
@@ -300,7 +320,62 @@ export function SettingsSheet({
     }
   };
 
-  // ---------- M5 小工具診斷按鈕 ----------
+  // ---------- 親切版桌面小工具操作（不寫入假行程） ----------
+  const handleSyncWidgetsNow = () => {
+    setWidgetSyncBusy(true);
+    try {
+      const synced = syncNativeAfterEventChange();
+      const summary = getAndroidWidgetSummary();
+      setWidgetSummary(summary);
+      onRefreshNotifStatus();
+      const count =
+        typeof synced.widgets.updatedCount === "number"
+          ? synced.widgets.updatedCount
+          : summary.placedCount;
+      if (count > 0) {
+        onShowToast(`已更新 ${count} 個桌面小工具`);
+      } else {
+        onShowToast("已同步最新資料，目前桌面尚未放置小工具");
+      }
+    } finally {
+      setWidgetSyncBusy(false);
+    }
+  };
+
+  const handlePinWidget = (size: "2x2" | "4x2") => {
+    const label = size === "2x2" ? "2×2" : "4×2";
+    const res = requestPinAndroidWidget(size);
+    if (res.ok) {
+      onShowToast(`請在系統提示中確認加入 ${label} 小工具`);
+    } else if (!res.supported) {
+      onShowToast("目前桌面啟動器不支援一鍵加入，請參考下方手動方式");
+    } else {
+      onShowToast("無法開啟加入視窗，請試著長按桌面手動加入");
+    }
+  };
+
+  // ---------- 關於區塊版本號連點 5 下開啟除錯工具 ----------
+  const handleVersionTap = () => {
+    const now = Date.now();
+    if (now - verTapTimeRef.current > 2000) {
+      verTapCountRef.current = 1;
+    } else {
+      verTapCountRef.current += 1;
+    }
+    verTapTimeRef.current = now;
+
+    if (verTapCountRef.current >= 5) {
+      verTapCountRef.current = 0;
+      setDevToolsOpen((prev) => {
+        if (!prev) {
+          onShowToast("已開啟開發者除錯工具");
+        }
+        return true;
+      });
+    }
+  };
+
+  // ---------- 隱藏開發者除錯按鈕（原 M5 診斷） ----------
   const handleWriteAndRefresh = async () => {
     setSpikeBusy(true);
     setSpikeHint(null);
@@ -460,22 +535,28 @@ export function SettingsSheet({
               onToggle={(v) => onUpdateSetting("reduce_motion", v)}
             />
 
-            {/* M4 天氣城市 */}
+            {/* M4 天氣地點（台灣 22 縣市＋海外熱門城市） */}
             <div className="set-row set-row-stack">
               <div className="set-info">
-                <div className="set-lab">天氣城市</div>
-                <div className="set-desc">小狸花貓住台南，預設顯示台南天氣</div>
+                <div className="set-lab">天氣地點</div>
+                <div className="set-desc">
+                  支援台灣 22 縣市與海外熱門城市（預設台南），也可在主頁一鍵定位
+                </div>
               </div>
               <select
                 className="set-select"
-                aria-label="天氣城市"
+                aria-label="天氣地點"
                 value={settings.weather_city}
                 onChange={(e) => onUpdateSetting("weather_city", e.target.value as WeatherCity)}
               >
-                {WEATHER_CITIES.map((c) => (
-                  <option key={c.name} value={c.name}>
-                    {c.name}
-                  </option>
+                {WEATHER_CITY_GROUPS.map((group) => (
+                  <optgroup key={group.region} label={group.region}>
+                    {group.cities.map((c) => (
+                      <option key={c.name} value={c.name}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
             </div>
@@ -653,71 +734,68 @@ export function SettingsSheet({
               ) : null}
             </div>
 
-            {/* M5 完整版：桌面小工具（2×2／4×2）同步與診斷 */}
-            <div className="spike-card" aria-label="桌面小工具同步與診斷">
-              <div className="spike-title">桌面小工具同步與診斷（2×2／4×2）</div>
+            {/* 親切版桌面小工具卡片（一般使用者專用，不含工程診斷術語） */}
+            <div className="widget-guide-card" aria-label="桌面小工具">
+              <div className="spike-title">桌面小工具</div>
               <div className="spike-desc">
-                Android 原生 2×2 與 4×2 小工具會直接唯讀 Tauri SQLite 資料庫並於每日 00:05 自動更新。
+                把小狸花放到手機桌面，隨時查看日期、現在時間、農曆與接下來的行程（支援 2×2 與 4×2 兩種尺寸）。
               </div>
-              <div className="spike-actions">
-                <button
-                  type="button"
-                  className="spike-btn is-primary"
-                  disabled={spikeBusy}
-                  onClick={handleWriteAndRefresh}
-                >
-                  寫入測試行程並更新小工具
-                </button>
-                <button
-                  type="button"
-                  className="spike-btn"
-                  disabled={spikeBusy}
-                  onClick={handleInspect}
-                >
-                  檢查 Kotlin 讀取狀態
-                </button>
-                <button
-                  type="button"
-                  className="spike-btn is-danger"
-                  disabled={spikeBusy}
-                  onClick={handleClearSpike}
-                >
-                  清除測試行程
-                </button>
-              </div>
-              {spikeHint ? <div className="spike-hint">{spikeHint}</div> : null}
-              {bridgeResult ? (
-                <div className="spike-result">
-                  <div>狀態：{bridgeResult.statusMessage}</div>
-                  {typeof bridgeResult.updatedCount === "number" ? (
-                    <div>已更新桌面小工具數量：{bridgeResult.updatedCount}</div>
-                  ) : null}
-                  {reminderResult && reminderResult.available ? (
-                    <div>
-                      提醒已排程：{reminderResult.scheduledCount} 筆（略過過期：
-                      {reminderResult.skippedPastCount} 筆）
-                    </div>
-                  ) : null}
-                  <div>
-                    未完成筆數：{bridgeResult.eventCount}
-                    {bridgeResult.nextEventTitle ? `｜讀到：${bridgeResult.nextEventTitle}` : ""}
+              {widgetSummary.available ? (
+                <>
+                  <div className="widget-guide-status">
+                    {widgetSummary.placedCount > 0
+                      ? `目前桌面已放置 ${widgetSummary.placedCount} 個小工具`
+                      : "尚未將小工具加到桌面"}
                   </div>
-                  {rustDbPath ? <div className="spike-path">Rust 路徑：{rustDbPath}</div> : null}
-                  {bridgeResult.dbPath ? (
-                    <div className="spike-path">Kotlin 路徑：{bridgeResult.dbPath}</div>
-                  ) : null}
-                  {bridgeResult.error ? (
-                    <div className="spike-error">錯誤：{bridgeResult.error}</div>
-                  ) : null}
-                </div>
-              ) : null}
+                  <div className="spike-actions">
+                    {widgetSummary.pinSupported ? (
+                      <div className="widget-pin-row">
+                        <button
+                          type="button"
+                          className="spike-btn"
+                          onClick={() => handlePinWidget("2x2")}
+                        >
+                          加入 2×2 小工具
+                        </button>
+                        <button
+                          type="button"
+                          className="spike-btn"
+                          onClick={() => handlePinWidget("4x2")}
+                        >
+                          加入 4×2 小工具
+                        </button>
+                      </div>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="spike-btn is-primary"
+                      disabled={widgetSyncBusy}
+                      onClick={handleSyncWidgetsNow}
+                    >
+                      立即更新桌面小工具
+                    </button>
+                  </div>
+                  <div className="widget-guide-tip">
+                    手動加入方式：長按手機桌面空白處 → 選擇「小工具」→ 找到「小狸花陪你過日子」。
+                  </div>
+                </>
+              ) : (
+                <div className="widget-guide-status">桌面小工具為 Android App 專屬功能</div>
+              )}
             </div>
 
-            {/* M6 關於《小狸花陪你過日子》 */}
+            {/* M6 關於《小狸花陪你過日子》（連續點擊版本號 5 下可開啟隱藏除錯工具） */}
             <div className="about-card" aria-label="關於本應用程式">
               <div className="about-head">
                 <span className="about-name">{APP_NAME}</span>
-                <span className="about-ver">v{APP_VERSION}</span>
+                <button
+                  type="button"
+                  className="about-ver about-ver-btn"
+                  aria-label={`版本 ${APP_VERSION}`}
+                  onClick={handleVersionTap}
+                >
+                  v{APP_VERSION}
+                </button>
               </div>
               <dl className="about-list">
                 <div className="about-item">
@@ -740,6 +818,75 @@ export function SettingsSheet({
                 </div>
               </dl>
             </div>
+
+            {/* 隱藏開發者除錯工具（預設關閉，連點版本號 5 下才顯示） */}
+            {devToolsOpen ? (
+              <div className="spike-card" aria-label="開發者除錯：小工具與 SQLite 診斷">
+                <div className="spike-title">開發者除錯：小工具與 SQLite 診斷</div>
+                <div className="spike-desc">
+                  僅供檢修用：Android 原生 2×2 與 4×2 小工具會唯讀 Tauri SQLite 資料庫並於每日 00:05 自動更新。
+                </div>
+                <div className="spike-actions">
+                  <button
+                    type="button"
+                    className="spike-btn is-primary"
+                    disabled={spikeBusy}
+                    onClick={handleWriteAndRefresh}
+                  >
+                    寫入測試行程並更新小工具
+                  </button>
+                  <button
+                    type="button"
+                    className="spike-btn"
+                    disabled={spikeBusy}
+                    onClick={handleInspect}
+                  >
+                    檢查 Kotlin 讀取狀態
+                  </button>
+                  <button
+                    type="button"
+                    className="spike-btn is-danger"
+                    disabled={spikeBusy}
+                    onClick={handleClearSpike}
+                  >
+                    清除測試行程
+                  </button>
+                  <button
+                    type="button"
+                    className="spike-btn"
+                    onClick={() => setDevToolsOpen(false)}
+                  >
+                    隱藏除錯工具
+                  </button>
+                </div>
+                {spikeHint ? <div className="spike-hint">{spikeHint}</div> : null}
+                {bridgeResult ? (
+                  <div className="spike-result">
+                    <div>狀態：{bridgeResult.statusMessage}</div>
+                    {typeof bridgeResult.updatedCount === "number" ? (
+                      <div>已更新桌面小工具數量：{bridgeResult.updatedCount}</div>
+                    ) : null}
+                    {reminderResult && reminderResult.available ? (
+                      <div>
+                        提醒已排程：{reminderResult.scheduledCount} 筆（略過過期：
+                        {reminderResult.skippedPastCount} 筆）
+                      </div>
+                    ) : null}
+                    <div>
+                      未完成筆數：{bridgeResult.eventCount}
+                      {bridgeResult.nextEventTitle ? `｜讀到：${bridgeResult.nextEventTitle}` : ""}
+                    </div>
+                    {rustDbPath ? <div className="spike-path">Rust 路徑：{rustDbPath}</div> : null}
+                    {bridgeResult.dbPath ? (
+                      <div className="spike-path">Kotlin 路徑：{bridgeResult.dbPath}</div>
+                    ) : null}
+                    {bridgeResult.error ? (
+                      <div className="spike-error">錯誤：{bridgeResult.error}</div>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
 
             {/* M6 PWA／網頁預覽降級說明 */}
             {!isNative ? (

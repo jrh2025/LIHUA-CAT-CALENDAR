@@ -30,19 +30,40 @@
         android:includeFontPadding="false"
         android:text="29"
         android:textColor="#C8432B"
-        android:textSize="36sp"
+        android:textSize="32sp"
         android:textStyle="bold" />
 
-    <TextView
-        android:id="@+id/widget_lunar"
+    <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:ellipsize="end"
-        android:includeFontPadding="false"
-        android:maxLines="1"
-        android:text="冬月廿一"
-        android:textColor="#3A2A1C"
-        android:textSize="11sp" />
+        android:layout_marginTop="1dp"
+        android:gravity="center"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/widget_lunar"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:text="冬月廿一"
+            android:textColor="#3A2A1C"
+            android:textSize="11sp" />
+
+        <TextClock
+            android:id="@+id/widget_clock"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:format12Hour="a h:mm"
+            android:format24Hour="HH:mm"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:textColor="#18665B"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+    </LinearLayout>
 
     <TextView
         android:id="@+id/widget_holiday"

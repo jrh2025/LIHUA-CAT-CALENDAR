@@ -441,18 +441,6 @@ export function App() {
     [emitCatAction]
   );
 
-  // 切換天氣城市（同步寫入 SQLite settings 並讓小狸花反應新天氣）
-  const handleSelectWeatherCity = useCallback(
-    (city: WeatherCity) => {
-      if (city === settings.weather_city && weatherData) {
-        triggerCatWeatherReaction(weatherData);
-        return;
-      }
-      handleUpdateSetting("weather_city", city);
-    },
-    [handleUpdateSetting, settings.weather_city, triggerCatWeatherReaction, weatherData]
-  );
-
   // 處理定位座標回傳（Android 原生事件與 Web Geolocation 共用）
   const applyLocatedCoords = useCallback(
     (detail: NativeLocationEventDetail) => {
@@ -677,7 +665,6 @@ export function App() {
           loading={weatherLoading}
           locating={locating}
           errorMsg={weatherError}
-          onSelectCity={handleSelectWeatherCity}
           onLocate={handleLocateWeather}
           onRefresh={() => loadWeatherForCity(activeCity, { force: true, react: true })}
         />

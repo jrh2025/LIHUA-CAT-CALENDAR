@@ -1,6 +1,6 @@
 // 上半部月份主題區（12 月場景＋環境粒子 Canvas＋活潑小狸花貓＋地面帶）
 
-import { useMemo, useRef, type TouchEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type TouchEvent } from "react";
 import type { WeatherReactionMode } from "../lib/catMachine";
 import {
   GROUND_STRIP_PX,
@@ -46,6 +46,13 @@ interface HeroSceneProps {
   onToggleMute: () => void;
 }
 
+/** 格式化為 24 小時制 HH:mm（如 10:32） */
+function formatCurrentTime(date: Date): string {
+  const hh = String(date.getHours()).padStart(2, "0");
+  const mm = String(date.getMinutes()).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
 export function HeroScene({
   monthIndex,
   showTodayButton,
@@ -69,6 +76,23 @@ export function HeroScene({
   const lastSwipeAtRef = useRef<number>(0);
 
   const particleSystem = useMemo(() => new ParticleSystem(), []);
+  const [nowTime, setNowTime] = useState<string>(() => formatCurrentTime(new Date()));
+
+  useEffect(() => {
+    const syncClock = () => {
+      const next = formatCurrentTime(new Date());
+      setNowTime((prev) => (prev === next ? prev : next));
+    };
+    const timer = window.setInterval(syncClock, 1000);
+    const onVisibility = () => {
+      if (!document.hidden) syncClock();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
 
   const handleTouchStart = (e: TouchEvent<HTMLElement>) => {
     touchStartX.current = e.touches[0]?.clientX ?? null;
@@ -162,19 +186,24 @@ export function HeroScene({
         </button>
       ) : null}
 
-      {/* 地面帶右下：靜音切換按鈕 */}
-      <button
-        type="button"
-        className={`hero-sound-btn${muted ? " is-muted" : ""}`}
-        aria-label={muted ? "開啟貓咪叫聲" : "關閉貓咪叫聲"}
-        aria-pressed={!muted}
-        onClick={(e) => {
-          e.stopPropagation();
-          onToggleMute();
-        }}
-      >
-        <SoundIcon muted={muted} />
-      </button>
+      {/* 地面帶右下：現在時間（24 小時制）＋靜音切換按鈕 */}
+      <div className="hero-strip-right">
+        <div className="hero-clock" aria-label={`現在時間 ${nowTime}`}>
+          {nowTime}
+        </div>
+        <button
+          type="button"
+          className={`hero-sound-btn${muted ? " is-muted" : ""}`}
+          aria-label={muted ? "開啟貓咪叫聲" : "關閉貓咪叫聲"}
+          aria-pressed={!muted}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleMute();
+          }}
+        >
+          <SoundIcon muted={muted} />
+        </button>
+      </div>
     </section>
   );
 }
