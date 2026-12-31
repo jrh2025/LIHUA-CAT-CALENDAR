@@ -53,7 +53,15 @@ describe("JSON 備份匯出與還原驗證", () => {
     expect(iso).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
   });
 
-  it("拒絕偽造未來匯出時間（如 2100-01-01）", () => {
+  it("exported_at 允許 5 分鐘內微幅時鐘容差，但仍拒絕偽造未來時間（如 2100-01-01）", () => {
+    const slightFuture = new Date(NOW_MS + 2 * 60 * 1000).toISOString();
+    const okRes = validateBackupText(
+      makeValidBackupJson({ exported_at: slightFuture }),
+      undefined,
+      NOW_MS
+    );
+    expect(okRes.ok).toBe(true);
+
     const raw = makeValidBackupJson({ exported_at: "2100-01-01T00:00:00Z" });
     const res = validateBackupText(raw, undefined, NOW_MS);
     expect(res.ok).toBe(false);

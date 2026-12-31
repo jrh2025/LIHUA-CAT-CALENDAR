@@ -3,6 +3,8 @@
     <string name="main_activity_title">"小狸花陪你過日子"</string>
     <string name="widget_2x2_label">小狸花・今天 2×2</string>
     <string name="widget_4x2_label">小狸花・行程 4×2</string>
+    <string name="widget_5x3_label">小狸花・大字行程 5×3</string>
     <string name="widget_2x2_description">顯示今天國曆、現在時間、農曆、假日與隨天氣變換的小狸花貓</string>
     <string name="widget_description">顯示今天日期、現在時間、農曆、天氣與接下來 3 筆未完成行程</string>
+    <string name="widget_5x3_description">大字護眼版：顯示今天日期、現在時間、農曆、天氣與接下來 3 筆未完成行程</string>
 </resources>

@@ -139,6 +139,11 @@ describe("節氣與建除十二神宜忌", () => {
     expect(solarTermOf(new Date(2026, 11, 22))).toBe("冬至");
   });
 
+  it("2026 雨水已依台灣交節時刻校正為 2/18（2/19 不重複）", () => {
+    expect(solarTermOf(new Date(2026, 1, 18))).toBe("雨水");
+    expect(solarTermOf(new Date(2026, 1, 19))).toBeNull();
+  });
+
   it("節氣校正表 overrides 優先於公式", () => {
     expect(solarTermOf(new Date(2026, 3, 4), { "2026-04-04": "清明" })).toBe("清明");
     expect(solarTermOf(new Date(2026, 3, 5), { "2026-04-05": "" })).toBeNull();

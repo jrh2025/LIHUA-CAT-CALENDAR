@@ -5,12 +5,21 @@ import { APP_NAME, LUNAR_MAX_YEAR, LUNAR_MIN_YEAR } from "./constants";
 import { generateEventId, isValidDateKey } from "./events";
 import { addDays, formatDateKey } from "./lunar";
 
-const ICS_MAX_BYTES = 10 * 1024 * 1024;
+/** 單份 .ics 檔案大小上限（10 MB） */
+export const ICS_MAX_BYTES = 10 * 1024 * 1024;
 const ICS_MAX_EVENTS = 10_000;
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 export type IcsParseResult =
-  | { ok: true; events: CalendarEvent[]; skippedInvalid: number }
+  | {
+      ok: true;
+      events: CalendarEvent[];
+      skippedInvalid: number;
+      skippedCancelled: number;
+      rruleCount: number;
+      multiDayCount: number;
+      warnings: string[];
+    }
   | { ok: false; errors: string[] };
 
 /** 跳脫 RFC 5545 文字欄位特殊字元 */
@@ -110,7 +119,8 @@ export function exportEventsToIcs(
       lines.push(`DESCRIPTION:${escapeIcsText(ev.note.trim())}`);
     }
     if (ev.done === 1) {
-      lines.push("STATUS:COMPLETED");
+      lines.push("STATUS:CONFIRMED");
+      lines.push("X-XIAOLIHUA-DONE:1");
     }
 
     if (ev.reminder_minutes !== null) {
@@ -128,7 +138,43 @@ export function exportEventsToIcs(
   return `${lines.join("\r\n")}\r\n`;
 }
 
-/** 解析單一 DTSTART／DTEND 值為本地日期與時間 */
+/** 以 Intl.DateTimeFormat 將指定 IANA TZID 的牆上時間轉為 UTC Date（不認得時區則回傳 null） */
+function wallTimeInTzToUtc(
+  tzid: string,
+  y: number,
+  mo: number,
+  d: number,
+  hh: number,
+  mm: number,
+  ss: number
+): Date | null {
+  try {
+    const formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone: tzid,
+      hour12: false,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+    const guessUtcMs = Date.UTC(y, mo - 1, d, hh, mm, ss);
+    const parts = formatter.formatToParts(new Date(guessUtcMs));
+    const map: Record<string, number> = {};
+    for (const p of parts) {
+      if (p.type !== "literal") map[p.type] = Number(p.value);
+    }
+    const tzHour = map.hour === 24 ? 0 : map.hour;
+    const asUtcMs = Date.UTC(map.year, map.month - 1, map.day, tzHour, map.minute, map.second);
+    const offsetMs = asUtcMs - guessUtcMs;
+    return new Date(guessUtcMs - offsetMs);
+  } catch {
+    return null;
+  }
+}
+
+/** 解析單一 DTSTART／DTEND 值為本地日期與時間（支援 VALUE=DATE、UTC Z 與 IANA TZID 換算） */
 function parseIcsDateValue(
   paramsPart: string,
   rawValue: string
@@ -162,6 +208,20 @@ function parseIcsDateValue(
     if (!isValidDateKey(dateKey)) return null;
     const timeStr = `${String(local.getHours()).padStart(2, "0")}:${String(local.getMinutes()).padStart(2, "0")}`;
     return { date: dateKey, time: timeStr, allDay: false };
+  }
+
+  const tzMatch = /(?:^|;)TZID="?([^";]+)"?/i.exec(paramsPart);
+  if (tzMatch) {
+    const tzid = tzMatch[1].trim();
+    const utcDate = wallTimeInTzToUtc(tzid, y, mo, d, hh, mm, ss);
+    if (utcDate) {
+      const ly = utcDate.getFullYear();
+      if (ly < LUNAR_MIN_YEAR || ly > LUNAR_MAX_YEAR) return null;
+      const dateKey = formatDateKey(utcDate);
+      if (!isValidDateKey(dateKey)) return null;
+      const timeStr = `${String(utcDate.getHours()).padStart(2, "0")}:${String(utcDate.getMinutes()).padStart(2, "0")}`;
+      return { date: dateKey, time: timeStr, allDay: false };
+    }
   }
 
   const dateKey = `${dtMatch[1]}-${dtMatch[2]}-${dtMatch[3]}`;
@@ -221,12 +281,17 @@ export function parseIcsToEvents(icsText: string, byteSize?: number): IcsParseRe
 
   const events: CalendarEvent[] = [];
   let skippedInvalid = 0;
+  let skippedCancelled = 0;
+  let rruleCount = 0;
+  let multiDayCount = 0;
   let inEvent = false;
   let inAlarm = false;
   let curSummary = "";
   let curDesc = "";
   let curUid = "";
   let curStatus = "";
+  let curDoneFlag = false;
+  let curHasRrule = false;
   let curStart: { date: string; time: string | null; allDay: boolean } | null = null;
   let curEnd: { date: string; time: string | null; allDay: boolean } | null = null;
   let curReminder: ReminderMinutes = null;
@@ -237,6 +302,8 @@ export function parseIcsToEvents(icsText: string, byteSize?: number): IcsParseRe
     curDesc = "";
     curUid = "";
     curStatus = "";
+    curDoneFlag = false;
+    curHasRrule = false;
     curStart = null;
     curEnd = null;
     curReminder = null;
@@ -263,9 +330,23 @@ export function parseIcsToEvents(icsText: string, byteSize?: number): IcsParseRe
           };
         }
         const title = curSummary.trim().slice(0, 200);
-        if (!title || !curStart) {
+        if (curStatus.toUpperCase() === "CANCELLED") {
+          skippedCancelled += 1;
+        } else if (!title || !curStart) {
           skippedInvalid += 1;
         } else {
+          if (curHasRrule) {
+            rruleCount += 1;
+          }
+          if (curEnd) {
+            const nextDay = nextDayCompact(curStart.date);
+            const endCompact = curEnd.date.replace(/-/g, "");
+            if (curStart.allDay && curEnd.allDay && endCompact > nextDay) {
+              multiDayCount += 1;
+            } else if (!curStart.allDay && curEnd.date > curStart.date) {
+              multiDayCount += 1;
+            }
+          }
           let endTime: string | null = null;
           if (
             !curStart.allDay &&
@@ -289,7 +370,7 @@ export function parseIcsToEvents(icsText: string, byteSize?: number): IcsParseRe
             reminder_minutes: curReminder,
             category: "other",
             note: curDesc.trim().slice(0, 2000),
-            done: curStatus.toUpperCase() === "COMPLETED" ? 1 : 0,
+            done: curDoneFlag || curStatus.toUpperCase() === "COMPLETED" ? 1 : 0,
             recurrence: null,
             created_at: nowIso,
             updated_at: nowIso,
@@ -339,6 +420,12 @@ export function parseIcsToEvents(icsText: string, byteSize?: number): IcsParseRe
       case "STATUS":
         curStatus = val.trim();
         break;
+      case "X-XIAOLIHUA-DONE":
+        curDoneFlag = val.trim() === "1" || val.trim().toLowerCase() === "true";
+        break;
+      case "RRULE":
+        curHasRrule = true;
+        break;
       case "DTSTART":
         curStart = parseIcsDateValue(paramsPart, val);
         break;
@@ -354,14 +441,33 @@ export function parseIcsToEvents(icsText: string, byteSize?: number): IcsParseRe
     return {
       ok: false,
       errors: [
-        skippedInvalid > 0
-          ? `檔案內沒有可匯入的合法行程（略過 ${skippedInvalid} 筆無效項目）`
+        skippedInvalid > 0 || skippedCancelled > 0
+          ? `檔案內沒有可匯入的合法行程（忽略無效 ${skippedInvalid} 筆、已取消 ${skippedCancelled} 筆）`
           : "檔案內找不到任何行程（VEVENT）",
       ],
     };
   }
 
-  return { ok: true, events, skippedInvalid };
+  const warnings: string[] = [];
+  if (skippedCancelled > 0) {
+    warnings.push(`已略過取消事件 ${skippedCancelled} 筆`);
+  }
+  if (rruleCount > 0) {
+    warnings.push(`偵測到重複行程 ${rruleCount} 筆（第一期僅匯入起始日單筆）`);
+  }
+  if (multiDayCount > 0) {
+    warnings.push(`偵測到跨日行程 ${multiDayCount} 筆（僅匯入開始日當天）`);
+  }
+
+  return {
+    ok: true,
+    events,
+    skippedInvalid,
+    skippedCancelled,
+    rruleCount,
+    multiDayCount,
+    warnings,
+  };
 }
 
 /** 產生匯入去重鍵（以日期＋全天旗標＋開始時間＋標題比對） */

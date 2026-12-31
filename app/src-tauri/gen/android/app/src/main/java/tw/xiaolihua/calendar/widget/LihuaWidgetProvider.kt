@@ -74,7 +74,7 @@ class LihuaWidgetProvider : AppWidgetProvider() {
         private val WEEK_NAMES = arrayOf("日", "一", "二", "三", "四", "五", "六")
         private const val WIDE_THRESHOLD_DP = 210
 
-        /** 取得目前桌面上實際已放置的 2×2 與 4×2 小工具總數量 */
+        /** 取得目前桌面上實際已放置的 2×2、4×2 與 5×3 小工具總數量 */
         fun getPlacedCount(context: Context): Int {
             val manager = AppWidgetManager.getInstance(context)
             val wideIds = manager.getAppWidgetIds(
@@ -83,15 +83,18 @@ class LihuaWidgetProvider : AppWidgetProvider() {
             val smallIds = manager.getAppWidgetIds(
                 ComponentName(context, LihuaSmallWidgetProvider::class.java)
             )
-            return wideIds.size + smallIds.size
+            val largeIds = manager.getAppWidgetIds(
+                ComponentName(context, LihuaLargeWidgetProvider::class.java)
+            )
+            return wideIds.size + smallIds.size + largeIds.size
         }
 
-        /** 相容舊呼叫入口：更新所有 2×2 與 4×2 桌面小工具實例 */
+        /** 相容舊呼叫入口：更新所有 2×2、4×2 與 5×3 桌面小工具實例 */
         fun triggerUpdate(context: Context): Int {
             return triggerAllUpdates(context)
         }
 
-        /** 主動觸發所有已放置的 2×2 與 4×2 小工具實例重新繪製，回傳總更新數量 */
+        /** 主動觸發所有已放置的 2×2、4×2 與 5×3 小工具實例重新繪製，回傳總更新數量 */
         fun triggerAllUpdates(context: Context): Int {
             val manager = AppWidgetManager.getInstance(context)
             val now = Date()
@@ -102,7 +105,10 @@ class LihuaWidgetProvider : AppWidgetProvider() {
             val smallIds = manager.getAppWidgetIds(
                 ComponentName(context, LihuaSmallWidgetProvider::class.java)
             )
-            if (wideIds.isEmpty() && smallIds.isEmpty()) {
+            val largeIds = manager.getAppWidgetIds(
+                ComponentName(context, LihuaLargeWidgetProvider::class.java)
+            )
+            if (wideIds.isEmpty() && smallIds.isEmpty() && largeIds.isEmpty()) {
                 return 0
             }
 
@@ -121,7 +127,14 @@ class LihuaWidgetProvider : AppWidgetProvider() {
                     buildResponsiveViews(context, id, snapshot, now, options, defaultIsWide = false)
                 )
             }
-            return wideIds.size + smallIds.size
+            for (id in largeIds) {
+                val options = manager.getAppWidgetOptions(id)
+                manager.updateAppWidget(
+                    id,
+                    buildResponsiveLargeViews(context, id, snapshot, now, options)
+                )
+            }
+            return wideIds.size + smallIds.size + largeIds.size
         }
 
         /** 依 API 等級與目前寬度建立響應式 RemoteViews */
@@ -172,6 +185,36 @@ class LihuaWidgetProvider : AppWidgetProvider() {
             return views
         }
 
+        /** 建立 5×3 大字護眼版響應式 RemoteViews（API 31+ 依尺寸自動切換 2×2／4×2／5×3） */
+        fun buildResponsiveLargeViews(
+            context: Context,
+            appWidgetId: Int,
+            snapshot: WidgetSnapshot,
+            now: Date,
+            options: Bundle?
+        ): RemoteViews {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val smallViews = buildSmallViews(context, appWidgetId, snapshot, now)
+                val wideViews = buildWideViews(context, appWidgetId, snapshot, now)
+                val largeViews = buildLargeViews(context, appWidgetId, snapshot, now)
+                RemoteViews(
+                    mapOf(
+                        SizeF(110f, 110f) to smallViews,
+                        SizeF(230f, 110f) to wideViews,
+                        SizeF(270f, 165f) to largeViews
+                    )
+                )
+            } else {
+                val minWidth = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 280) ?: 280
+                val minHeight = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 180) ?: 180
+                when {
+                    minWidth < WIDE_THRESHOLD_DP -> buildSmallViews(context, appWidgetId, snapshot, now)
+                    minHeight >= 150 -> buildLargeViews(context, appWidgetId, snapshot, now)
+                    else -> buildWideViews(context, appWidgetId, snapshot, now)
+                }
+            }
+        }
+
         /** 建立 4×2 寬版面（含天氣膠囊與最多 3 筆獨立點擊行程） */
         fun buildWideViews(
             context: Context,
@@ -179,7 +222,27 @@ class LihuaWidgetProvider : AppWidgetProvider() {
             snapshot: WidgetSnapshot,
             now: Date
         ): RemoteViews {
-            val views = RemoteViews(context.packageName, R.layout.widget_lihua_spike)
+            return bindWideContent(context, R.layout.widget_lihua_spike, appWidgetId, snapshot, now)
+        }
+
+        /** 建立 5×3 大字護眼版面（與 4×2 同內容、全面放大字級與間距） */
+        fun buildLargeViews(
+            context: Context,
+            appWidgetId: Int,
+            snapshot: WidgetSnapshot,
+            now: Date
+        ): RemoteViews {
+            return bindWideContent(context, R.layout.widget_lihua_5x3, appWidgetId, snapshot, now)
+        }
+
+        private fun bindWideContent(
+            context: Context,
+            layoutResId: Int,
+            appWidgetId: Int,
+            snapshot: WidgetSnapshot,
+            now: Date
+        ): RemoteViews {
+            val views = RemoteViews(context.packageName, layoutResId)
             val todayKey = WidgetDbReader.currentDateKey(now)
             val tomorrowKey = WidgetDbReader.tomorrowDateKey(now)
             bindDateHeaderAndCat(views, snapshot, now)

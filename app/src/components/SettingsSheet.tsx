@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import {
+  BACKUP_MAX_BYTES,
   buildBackupFilename,
   buildBackupPayload,
   validateBackupText,
@@ -18,6 +19,7 @@ import {
 } from "../lib/db";
 import { REMINDER_OPTIONS } from "../lib/events";
 import {
+  ICS_MAX_BYTES,
   buildIcsFilename,
   dedupeImportedEvents,
   exportEventsToIcs,
@@ -124,6 +126,7 @@ interface PendingIcsImport {
   toAddCount: number;
   skippedDupCount: number;
   skippedInvalid: number;
+  warnings: string[];
 }
 
 export function SettingsSheet({
@@ -220,6 +223,12 @@ export function SettingsSheet({
     setBackupBusy(true);
     setBackupErrors([]);
     try {
+      if (file.size > BACKUP_MAX_BYTES) {
+        setBackupErrors([
+          `備份檔案過大（上限 10 MB，目前約 ${(file.size / (1024 * 1024)).toFixed(1)} MB）`,
+        ]);
+        return;
+      }
       const text = await file.text();
       const validated = validateBackupText(text, file.size, Date.now());
       if (!validated.ok) {
@@ -284,6 +293,12 @@ export function SettingsSheet({
     setIcsBusy(true);
     setIcsErrors([]);
     try {
+      if (file.size > ICS_MAX_BYTES) {
+        setIcsErrors([
+          `檔案過大（上限 10 MB，目前約 ${(file.size / (1024 * 1024)).toFixed(1)} MB）`,
+        ]);
+        return;
+      }
       const text = await file.text();
       const parsed = parseIcsToEvents(text, file.size);
       if (!parsed.ok) {
@@ -297,6 +312,7 @@ export function SettingsSheet({
         toAddCount: toInsert.length,
         skippedDupCount: skipped,
         skippedInvalid: parsed.skippedInvalid,
+        warnings: parsed.warnings,
       });
     } catch (err) {
       setIcsErrors([`讀取 .ics 檔失敗：${err instanceof Error ? err.message : String(err)}`]);
@@ -350,8 +366,8 @@ export function SettingsSheet({
     }
   };
 
-  const handlePinWidget = (size: "2x2" | "4x2") => {
-    const label = size === "2x2" ? "2×2" : "4×2";
+  const handlePinWidget = (size: "2x2" | "4x2" | "5x3") => {
+    const label = size === "2x2" ? "2×2" : size === "5x3" ? "5×3 大字" : "4×2";
     const res = requestPinAndroidWidget(size);
     if (res.ok) {
       onShowToast(`請在系統提示中確認加入 ${label} 小工具`);
@@ -829,7 +845,7 @@ export function SettingsSheet({
             <div className="widget-guide-card" aria-label="桌面小工具">
               <div className="spike-title">桌面小工具</div>
               <div className="spike-desc">
-                把小狸花放到手機桌面，隨時查看日期、現在時間、農曆與接下來的行程（支援 2×2 與 4×2 兩種尺寸）。
+                把小狸花放到手機桌面，隨時查看日期、現在時間、農曆與接下來的行程（支援 2×2、4×2 與 5×3 大字版三種尺寸）。
               </div>
               {widgetSummary.available ? (
                 <>
@@ -840,20 +856,29 @@ export function SettingsSheet({
                   </div>
                   <div className="spike-actions">
                     {widgetSummary.pinSupported ? (
-                      <div className="widget-pin-row">
+                      <div className="widget-pin-grid">
+                        <div className="widget-pin-row">
+                          <button
+                            type="button"
+                            className="spike-btn"
+                            onClick={() => handlePinWidget("2x2")}
+                          >
+                            加入 2×2 小工具
+                          </button>
+                          <button
+                            type="button"
+                            className="spike-btn"
+                            onClick={() => handlePinWidget("4x2")}
+                          >
+                            加入 4×2 小工具
+                          </button>
+                        </div>
                         <button
                           type="button"
                           className="spike-btn"
-                          onClick={() => handlePinWidget("2x2")}
+                          onClick={() => handlePinWidget("5x3")}
                         >
-                          加入 2×2 小工具
-                        </button>
-                        <button
-                          type="button"
-                          className="spike-btn"
-                          onClick={() => handlePinWidget("4x2")}
-                        >
-                          加入 4×2 小工具
+                          加入 5×3 大字小工具
                         </button>
                       </div>
                     ) : null}
@@ -1027,6 +1052,7 @@ export function SettingsSheet({
             ? `偵測到 ${pendingIcs.events.length} 筆行程：將新增 ${pendingIcs.toAddCount} 筆` +
               (pendingIcs.skippedDupCount > 0 ? `，略過重複 ${pendingIcs.skippedDupCount} 筆` : "") +
               (pendingIcs.skippedInvalid > 0 ? `，忽略無效項目 ${pendingIcs.skippedInvalid} 筆` : "") +
+              (pendingIcs.warnings.length > 0 ? `。提醒：${pendingIcs.warnings.join("；")}` : "") +
               "。現有行程不會被刪除。"
             : ""
         }

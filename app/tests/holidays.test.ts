@@ -38,6 +38,36 @@ describe("年度 JSON 假日表（2026、2027）", () => {
     expect(constDay?.name).toBe("行憲紀念日");
   });
 
+  it("包含 2026 與 2027 行政院人事行政總處小年夜與全部補假日", () => {
+    const checkHoliday = (y: number, m: number, d: number, expectedName: string, expectedType: string) => {
+      const dt = new Date(y, m - 1, d);
+      const rec = getHolidayForDate(dt, toLunar(dt), solarTermOf(dt), holidayMap);
+      expect(rec?.name).toBe(expectedName);
+      expect(rec?.type).toBe(expectedType);
+      expect(rec?.is_holiday).toBe(1);
+    };
+
+    // 2026 年小年夜與補假
+    checkHoliday(2026, 2, 15, "小年夜", "national");
+    checkHoliday(2026, 2, 20, "小年夜補假", "makeup");
+    checkHoliday(2026, 2, 27, "和平紀念日補假", "makeup");
+    checkHoliday(2026, 4, 3, "兒童節補假", "makeup");
+    checkHoliday(2026, 4, 6, "清明節補假", "makeup");
+    checkHoliday(2026, 10, 9, "國慶日補假", "makeup");
+    checkHoliday(2026, 10, 26, "光復節補假", "makeup");
+
+    // 2027 年小年夜與補假
+    checkHoliday(2027, 2, 4, "小年夜", "national");
+    checkHoliday(2027, 2, 9, "春節補假", "makeup");
+    checkHoliday(2027, 2, 10, "春節補假", "makeup");
+    checkHoliday(2027, 3, 1, "和平紀念日補假", "makeup");
+    checkHoliday(2027, 4, 6, "兒童節補假", "makeup");
+    checkHoliday(2027, 4, 30, "勞動節補假", "makeup");
+    checkHoliday(2027, 10, 11, "國慶日補假", "makeup");
+    checkHoliday(2027, 12, 24, "行憲紀念日補假", "makeup");
+    checkHoliday(2027, 12, 31, "元旦補假", "makeup");
+  });
+
   it("包含民俗節日與除夕", () => {
     const eve = getHolidayForDate(
       new Date(2026, 1, 16),

@@ -89,7 +89,11 @@ const SOLAR_TERMS: readonly (readonly [string, number, number])[] = [
  * 節氣年度校正表插槽（鍵為 YYYY-MM-DD，值為節氣名稱）
  * 壽星公式在閏年邊界可能有 ±1 日誤差，日後可依中央氣象署公布日期填入微調。
  */
-export const SOLAR_TERM_OVERRIDES: Record<string, string> = {};
+export const SOLAR_TERM_OVERRIDES: Record<string, string> = {
+  // 2026 雨水交節為台灣時間 2026-02-18 23:52，壽星公式偏差 +1 日
+  "2026-02-18": "雨水",
+  "2026-02-19": "",
+};
 
 const STEMS = "甲乙丙丁戊己庚辛壬癸";
 const BRANCHES = "子丑寅卯辰巳午未申酉戌亥";

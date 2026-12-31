@@ -346,6 +346,7 @@ export function App() {
         }
         if (!options?.force && isCacheFresh(cached.fetchedAt)) {
           setWeatherLoading(false);
+          refreshAndroidWidgets();
           return;
         }
       } else {
@@ -476,9 +477,7 @@ export function App() {
         handleUpdateSetting("weather_city", nearest);
         showToast(`已定位，顯示最近城市：${nearest}`);
       } else {
-        shouldReactWeatherRef.current = true;
-        handleUpdateSetting("weather_city", DEFAULT_WEATHER_CITY);
-        showToast("定位不到，先看台南天氣（小狸花貓的家）");
+        showToast(`暫時無法定位，維持目前地點：${activeCityRef.current}`);
       }
     },
     [handleUpdateSetting, showToast]

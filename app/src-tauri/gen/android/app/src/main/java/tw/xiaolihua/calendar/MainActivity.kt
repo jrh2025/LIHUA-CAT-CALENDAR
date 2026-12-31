@@ -25,6 +25,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import java.io.File
 import tw.xiaolihua.calendar.reminder.ReminderScheduler
+import tw.xiaolihua.calendar.widget.LihuaLargeWidgetProvider
 import tw.xiaolihua.calendar.widget.LihuaSmallWidgetProvider
 import tw.xiaolihua.calendar.widget.LihuaWidgetProvider
 import tw.xiaolihua.calendar.widget.WidgetDbReader
@@ -79,10 +80,10 @@ private class XiaolihuaJsBridge(
             if (!manager.isRequestPinAppWidgetSupported) {
                 return "{\"ok\":false,\"supported\":false}"
             }
-            val providerClass = if (size == "2x2") {
-                LihuaSmallWidgetProvider::class.java
-            } else {
-                LihuaWidgetProvider::class.java
+            val providerClass = when (size) {
+                "2x2" -> LihuaSmallWidgetProvider::class.java
+                "5x3" -> LihuaLargeWidgetProvider::class.java
+                else -> LihuaWidgetProvider::class.java
             }
             val component = ComponentName(appContext, providerClass)
             val ok = manager.requestPinAppWidget(component, null, null)

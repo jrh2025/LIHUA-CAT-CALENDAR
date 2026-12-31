@@ -185,8 +185,8 @@ export function getAndroidWidgetSummary(): WidgetSummaryResult {
   }
 }
 
-/** 呼叫 Android 原生 API 請求將 2×2 或 4×2 小工具加到桌面 */
-export function requestPinAndroidWidget(size: "2x2" | "4x2"): PinWidgetResult {
+/** 呼叫 Android 原生 API 請求將 2×2、4×2 或 5×3 大字小工具加到桌面 */
+export function requestPinAndroidWidget(size: "2x2" | "4x2" | "5x3"): PinWidgetResult {
   const fn = window.XiaolihuaNative?.requestPinWidget;
   if (typeof fn !== "function") {
     return { available: false, ok: false, supported: false };

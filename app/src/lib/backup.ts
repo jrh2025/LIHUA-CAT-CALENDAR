@@ -25,6 +25,9 @@ export const BACKUP_MAX_EVENTS = 10_000;
 /** 單份備份檔案大小上限（10 MB） */
 export const BACKUP_MAX_BYTES = 10 * 1024 * 1024;
 
+/** 匯出時間允許的未來時鐘容差（5 分鐘，避免跨裝置微幅時鐘偏差誤拒合法備份） */
+const EXPORT_CLOCK_SKEW_MS = 5 * 60 * 1000;
+
 /** 單次最多回報的錯誤明細筆數 */
 const MAX_REPORTED_ERRORS = 12;
 
@@ -260,7 +263,7 @@ export function validateBackupText(
   } else {
     exportedAt = parsed.exported_at;
     const exportedMs = Date.parse(exportedAt);
-    if (exportedMs > nowMs) {
+    if (exportedMs > nowMs + EXPORT_CLOCK_SKEW_MS) {
       pushError(errors, `匯出時間晚於目前裝置時間（${exportedAt}），已拒絕匯入以防偽造檔案`);
     }
   }

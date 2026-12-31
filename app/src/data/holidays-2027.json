@@ -1,190 +1,37 @@
 {
   "year": 2027,
-  "source": "範例資料：農曆節日以原型演算法推算、固定假日依現行紀念日及節日實施條例；補假/連假/彈性放假一律以行政院人事行政總處年度辦公日曆表公告為準，上架前逐年核對",
+  "source": "依行政院人事行政總處中華民國116年（2027年）政府行政機關辦公日曆表整理（含小年夜與補假，全年無補班）",
   "holidays": [
-    {
-      "date": "2027-01-01",
-      "weekday": "五",
-      "name": "元旦",
-      "type": "national",
-      "is_holiday": true,
-      "note": ""
-    },
-    {
-      "date": "2027-01-15",
-      "weekday": "五",
-      "name": "臘八節",
-      "type": "folk",
-      "is_holiday": false,
-      "note": "農曆十二月初八"
-    },
-    {
-      "date": "2027-01-31",
-      "weekday": "日",
-      "name": "送神日",
-      "type": "folk",
-      "is_holiday": false,
-      "note": "農曆十二月廿四"
-    },
-    {
-      "date": "2027-02-05",
-      "weekday": "五",
-      "name": "除夕",
-      "type": "national",
-      "is_holiday": true,
-      "note": ""
-    },
-    {
-      "date": "2027-02-06",
-      "weekday": "六",
-      "name": "春節",
-      "type": "national",
-      "is_holiday": true,
-      "note": "農曆正月初一"
-    },
-    {
-      "date": "2027-02-07",
-      "weekday": "日",
-      "name": "春節初二",
-      "type": "national",
-      "is_holiday": true,
-      "note": ""
-    },
-    {
-      "date": "2027-02-08",
-      "weekday": "一",
-      "name": "春節初三",
-      "type": "national",
-      "is_holiday": true,
-      "note": ""
-    },
-    {
-      "date": "2027-02-09",
-      "weekday": "二",
-      "name": "春節初四",
-      "type": "national",
-      "is_holiday": true,
-      "note": "依春節連假慣例，待公告確認"
-    },
-    {
-      "date": "2027-02-20",
-      "weekday": "六",
-      "name": "元宵節",
-      "type": "folk",
-      "is_holiday": false,
-      "note": "農曆正月十五"
-    },
-    {
-      "date": "2027-02-28",
-      "weekday": "日",
-      "name": "和平紀念日",
-      "type": "national",
-      "is_holiday": true,
-      "note": ""
-    },
-    {
-      "date": "2027-04-04",
-      "weekday": "日",
-      "name": "兒童節",
-      "type": "national",
-      "is_holiday": true,
-      "note": ""
-    },
-    {
-      "date": "2027-04-05",
-      "weekday": "一",
-      "name": "清明節",
-      "type": "national",
-      "is_holiday": true,
-      "note": "節氣推算約4/5，待確認"
-    },
-    {
-      "date": "2027-04-29",
-      "weekday": "四",
-      "name": "媽祖生日",
-      "type": "folk",
-      "is_holiday": false,
-      "note": "農曆三月廿三"
-    },
-    {
-      "date": "2027-05-01",
-      "weekday": "六",
-      "name": "勞動節",
-      "type": "national",
-      "is_holiday": true,
-      "note": ""
-    },
-    {
-      "date": "2027-06-09",
-      "weekday": "三",
-      "name": "端午節",
-      "type": "national",
-      "is_holiday": true,
-      "note": "農曆五月初五"
-    },
-    {
-      "date": "2027-08-08",
-      "weekday": "日",
-      "name": "七夕",
-      "type": "folk",
-      "is_holiday": false,
-      "note": "農曆七月初七"
-    },
-    {
-      "date": "2027-08-16",
-      "weekday": "一",
-      "name": "中元節",
-      "type": "folk",
-      "is_holiday": false,
-      "note": "農曆七月十五"
-    },
-    {
-      "date": "2027-09-15",
-      "weekday": "三",
-      "name": "中秋節",
-      "type": "national",
-      "is_holiday": true,
-      "note": "農曆八月十五"
-    },
-    {
-      "date": "2027-09-28",
-      "weekday": "二",
-      "name": "教師節",
-      "type": "national",
-      "is_holiday": true,
-      "note": ""
-    },
-    {
-      "date": "2027-10-08",
-      "weekday": "五",
-      "name": "重陽節",
-      "type": "folk",
-      "is_holiday": false,
-      "note": "農曆九月初九"
-    },
-    {
-      "date": "2027-10-10",
-      "weekday": "日",
-      "name": "國慶日",
-      "type": "national",
-      "is_holiday": true,
-      "note": ""
-    },
-    {
-      "date": "2027-10-25",
-      "weekday": "一",
-      "name": "光復節",
-      "type": "national",
-      "is_holiday": true,
-      "note": ""
-    },
-    {
-      "date": "2027-12-25",
-      "weekday": "六",
-      "name": "行憲紀念日",
-      "type": "national",
-      "is_holiday": true,
-      "note": ""
-    }
+    { "date": "2027-01-01", "weekday": "五", "name": "元旦", "type": "national", "is_holiday": true, "note": "" },
+    { "date": "2027-01-15", "weekday": "五", "name": "臘八節", "type": "folk", "is_holiday": false, "note": "農曆十二月初八" },
+    { "date": "2027-01-31", "weekday": "日", "name": "送神日", "type": "folk", "is_holiday": false, "note": "農曆十二月廿四" },
+    { "date": "2027-02-04", "weekday": "四", "name": "小年夜", "type": "national", "is_holiday": true, "note": "" },
+    { "date": "2027-02-05", "weekday": "五", "name": "除夕", "type": "national", "is_holiday": true, "note": "" },
+    { "date": "2027-02-06", "weekday": "六", "name": "春節", "type": "national", "is_holiday": true, "note": "農曆正月初一，2/9 補假" },
+    { "date": "2027-02-07", "weekday": "日", "name": "春節初二", "type": "national", "is_holiday": true, "note": "2/10 補假" },
+    { "date": "2027-02-08", "weekday": "一", "name": "春節初三", "type": "national", "is_holiday": true, "note": "" },
+    { "date": "2027-02-09", "weekday": "二", "name": "春節補假", "type": "makeup", "is_holiday": true, "note": "補 2/6 春節初一" },
+    { "date": "2027-02-10", "weekday": "三", "name": "春節補假", "type": "makeup", "is_holiday": true, "note": "補 2/7 春節初二" },
+    { "date": "2027-02-20", "weekday": "六", "name": "元宵節", "type": "folk", "is_holiday": false, "note": "農曆正月十五" },
+    { "date": "2027-02-28", "weekday": "日", "name": "和平紀念日", "type": "national", "is_holiday": true, "note": "" },
+    { "date": "2027-03-01", "weekday": "一", "name": "和平紀念日補假", "type": "makeup", "is_holiday": true, "note": "補 2/28 和平紀念日" },
+    { "date": "2027-04-04", "weekday": "日", "name": "兒童節", "type": "national", "is_holiday": true, "note": "" },
+    { "date": "2027-04-05", "weekday": "一", "name": "清明節", "type": "national", "is_holiday": true, "note": "" },
+    { "date": "2027-04-06", "weekday": "二", "name": "兒童節補假", "type": "makeup", "is_holiday": true, "note": "補 4/4 兒童節" },
+    { "date": "2027-04-29", "weekday": "四", "name": "媽祖生日", "type": "folk", "is_holiday": false, "note": "農曆三月廿三" },
+    { "date": "2027-04-30", "weekday": "五", "name": "勞動節補假", "type": "makeup", "is_holiday": true, "note": "補 5/1 勞動節" },
+    { "date": "2027-05-01", "weekday": "六", "name": "勞動節", "type": "national", "is_holiday": true, "note": "" },
+    { "date": "2027-06-09", "weekday": "三", "name": "端午節", "type": "national", "is_holiday": true, "note": "農曆五月初五" },
+    { "date": "2027-08-08", "weekday": "日", "name": "七夕", "type": "folk", "is_holiday": false, "note": "農曆七月初七" },
+    { "date": "2027-08-16", "weekday": "一", "name": "中元節", "type": "folk", "is_holiday": false, "note": "農曆七月十五" },
+    { "date": "2027-09-15", "weekday": "三", "name": "中秋節", "type": "national", "is_holiday": true, "note": "農曆八月十五" },
+    { "date": "2027-09-28", "weekday": "二", "name": "教師節", "type": "national", "is_holiday": true, "note": "" },
+    { "date": "2027-10-08", "weekday": "五", "name": "重陽節", "type": "folk", "is_holiday": false, "note": "農曆九月初九" },
+    { "date": "2027-10-10", "weekday": "日", "name": "國慶日", "type": "national", "is_holiday": true, "note": "" },
+    { "date": "2027-10-11", "weekday": "一", "name": "國慶日補假", "type": "makeup", "is_holiday": true, "note": "補 10/10 國慶日" },
+    { "date": "2027-10-25", "weekday": "一", "name": "光復節", "type": "national", "is_holiday": true, "note": "" },
+    { "date": "2027-12-24", "weekday": "五", "name": "行憲紀念日補假", "type": "makeup", "is_holiday": true, "note": "補 12/25 行憲紀念日" },
+    { "date": "2027-12-25", "weekday": "六", "name": "行憲紀念日", "type": "national", "is_holiday": true, "note": "" },
+    { "date": "2027-12-31", "weekday": "五", "name": "元旦補假", "type": "makeup", "is_holiday": true, "note": "補 2028/1/1 元旦" }
   ]
 }

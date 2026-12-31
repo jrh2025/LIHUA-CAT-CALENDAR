@@ -104,6 +104,79 @@ describe(".ics 匯出與匯入互通", () => {
     expect(toInsert[0].title).toBe("家族聚餐");
   });
 
+  it("完成狀態匯出採用合法 STATUS:CONFIRMED + X-XIAOLIHUA-DONE:1，且相容舊版 COMPLETED", () => {
+    const doneEv: CalendarEvent = { ...TIMED_EVENT, done: 1 };
+    const ics = exportEventsToIcs([doneEv]);
+    expect(ics).toContain("STATUS:CONFIRMED");
+    expect(ics).toContain("X-XIAOLIHUA-DONE:1");
+    expect(ics).not.toContain("STATUS:COMPLETED");
+
+    const parsed = parseIcsToEvents(ics);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.events[0].done).toBe(1);
+    }
+
+    const legacy = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "BEGIN:VEVENT",
+      "UID:legacy-1",
+      "DTSTART;VALUE=DATE:20270312",
+      "SUMMARY:舊版已完成",
+      "STATUS:COMPLETED",
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].join("\r\n");
+    const legacyParsed = parseIcsToEvents(legacy);
+    expect(legacyParsed.ok).toBe(true);
+    if (legacyParsed.ok) {
+      expect(legacyParsed.events[0].done).toBe(1);
+    }
+  });
+
+  it("支援 TZID 時區換算，並對 CANCELLED、RRULE 與跨日行程產生明確警告", () => {
+    const sample = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "BEGIN:VEVENT",
+      "UID:tz-1",
+      "DTSTART;TZID=UTC:20270110T020000",
+      "DTEND;TZID=UTC:20270110T030000",
+      "SUMMARY:UTC 換算測試",
+      "RRULE:FREQ=WEEKLY;COUNT=4",
+      "END:VEVENT",
+      "BEGIN:VEVENT",
+      "UID:cancel-1",
+      "DTSTART;VALUE=DATE:20270111",
+      "SUMMARY:已取消會議",
+      "STATUS:CANCELLED",
+      "END:VEVENT",
+      "BEGIN:VEVENT",
+      "UID:multi-1",
+      "DTSTART;VALUE=DATE:20270115",
+      "DTEND;VALUE=DATE:20270118",
+      "SUMMARY:三天兩夜旅遊",
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].join("\r\n");
+
+    const parsed = parseIcsToEvents(sample);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.events).toHaveLength(2);
+      expect(parsed.skippedCancelled).toBe(1);
+      expect(parsed.rruleCount).toBe(1);
+      expect(parsed.multiDayCount).toBe(1);
+      expect(parsed.warnings).toHaveLength(3);
+
+      // 驗證 UTC 時間換算為本地時間一致
+      const expectedLocal = new Date(Date.UTC(2027, 0, 10, 2, 0, 0));
+      const expectedTime = `${String(expectedLocal.getHours()).padStart(2, "0")}:${String(expectedLocal.getMinutes()).padStart(2, "0")}`;
+      expect(parsed.events[0].start_time).toBe(expectedTime);
+    }
+  });
+
   it("buildGoogleCalendarWebUrl 正確組裝時段與全天預填網址", () => {
     const timedUrl = buildGoogleCalendarWebUrl(TIMED_EVENT);
     expect(timedUrl).toContain("https://calendar.google.com/calendar/render?");

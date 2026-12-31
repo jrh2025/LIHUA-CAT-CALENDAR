@@ -1467,6 +1467,12 @@ button:focus-visible {
   font-weight: 700;
 }
 
+.widget-pin-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .widget-pin-row {
   display: grid;
   grid-template-columns: 1fr 1fr;

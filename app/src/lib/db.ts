@@ -101,9 +101,34 @@ async function seedDefaultSettings(db: Database): Promise<void> {
   }
 }
 
-/** 首次啟動匯入內建年度假日表（INSERT OR IGNORE 保留後續更新） */
+/** 假日內建種子版本號（更新 2026/2027 補假與小年夜時遞增，確保已安裝用戶收到更新） */
+const HOLIDAYS_SEED_VERSION = 2;
+const HOLIDAYS_SEED_KEY = "_holidays_seed_version";
+
+/** 匯入／更新內建年度假日表（版本更新時以 INSERT OR REPLACE 更新 2026–2027 官方假日與補假） */
 async function seedBundledHolidays(db: Database): Promise<void> {
+  const versionRows = await db.select<{ value: string }[]>(
+    "SELECT value FROM settings WHERE key = ? LIMIT 1;",
+    [HOLIDAYS_SEED_KEY]
+  );
+  const currentSeedVer = versionRows[0] ? Number(JSON.parse(versionRows[0].value)) : 0;
   const bundled = getBundledHolidays();
+
+  if (currentSeedVer < HOLIDAYS_SEED_VERSION) {
+    await db.execute("DELETE FROM holidays WHERE date >= '2026-01-01' AND date <= '2027-12-31';");
+    for (const h of bundled) {
+      await db.execute(
+        "INSERT OR REPLACE INTO holidays (date, name, type, is_holiday) VALUES (?, ?, ?, ?);",
+        [h.date, h.name, h.type, h.is_holiday]
+      );
+    }
+    await db.execute(
+      "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
+      [HOLIDAYS_SEED_KEY, JSON.stringify(HOLIDAYS_SEED_VERSION)]
+    );
+    return;
+  }
+
   for (const h of bundled) {
     await db.execute(
       "INSERT OR IGNORE INTO holidays (date, name, type, is_holiday) VALUES (?, ?, ?, ?);",
@@ -146,8 +171,14 @@ export async function initDatabase(): Promise<void> {
         writeLocalJson<AppSettings>(LS_SETTINGS_KEY, { ...DEFAULT_SETTINGS, ...savedSettings });
 
         const savedHolidays = readLocalJson<HolidayRecord[] | null>(LS_HOLIDAYS_KEY, null);
-        if (!savedHolidays || savedHolidays.length === 0) {
+        const lsSeedVer = Number(window.localStorage.getItem(HOLIDAYS_SEED_KEY) ?? "0");
+        if (!savedHolidays || savedHolidays.length === 0 || lsSeedVer < HOLIDAYS_SEED_VERSION) {
           writeLocalJson<HolidayRecord[]>(LS_HOLIDAYS_KEY, getBundledHolidays());
+          try {
+            window.localStorage.setItem(HOLIDAYS_SEED_KEY, String(HOLIDAYS_SEED_VERSION));
+          } catch {
+            // 預覽模式儲存空間受限時忽略
+          }
         }
 
         const savedEvents = readLocalJson<CalendarEvent[] | null>(LS_EVENTS_KEY, null);
@@ -190,7 +221,7 @@ export async function getSettings(): Promise<AppSettings> {
   };
 }
 
-/** 更新單筆設定值 */
+/** 更新單筆設定值（寫入後刷寫 WAL，讓原生小工具立刻讀到最新設定如天氣地點） */
 export async function updateSetting<K extends keyof AppSettings>(
   key: K,
   value: AppSettings[K]
@@ -201,6 +232,7 @@ export async function updateSetting<K extends keyof AppSettings>(
       "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
       [key, JSON.stringify(value)]
     );
+    await checkpointWal();
     return;
   }
   const current = readLocalJson<AppSettings>(LS_SETTINGS_KEY, { ...DEFAULT_SETTINGS });
@@ -630,9 +662,10 @@ async function insertEventRow(db: Database, event: CalendarEvent): Promise<void>
 }
 
 /**
- * 以驗證通過的 JSON 備份整包取代現有行程並合併設定（M6）
- * 注意：tauri-plugin-sql 採 sqlx 連線池，不可跨多個 execute() 執行 BEGIN/COMMIT，
- * 故先快照舊行程於記憶體，寫入失敗時自動嘗試回滾還原舊資料。
+ * 以驗證通過的 JSON 備份整包取代現有行程並合併設定（M6＋P0 原子化防資料遺失）
+ * - 先將舊行程寫入持久保護表 `events_restore_backup`
+ * - 再把所有新行程寫入暫存表 `events_restore_staging` 並驗證筆數吻合
+ * - 以單一交易語句原子切換；若環境不支援單次多語句，則走帶保護表回滾的備援流程
  */
 export async function replaceAllFromBackup(
   events: readonly CalendarEvent[],
@@ -641,24 +674,96 @@ export async function replaceAllFromBackup(
   await initDatabase();
 
   if (sqliteDb) {
-    const previousEvents = await getAllEvents();
-    await sqliteDb.execute("DELETE FROM events;");
+    const db = sqliteDb;
+    const prevRows = await db.select<{ cnt: number }[]>("SELECT COUNT(*) AS cnt FROM events;");
+    const previousCount = prevRows[0]?.cnt ?? 0;
+
+    // 1. 建立持久保護表與暫存表
+    await db.execute("CREATE TABLE IF NOT EXISTS events_restore_backup AS SELECT * FROM events WHERE 0;");
+    await db.execute("CREATE TABLE IF NOT EXISTS events_restore_staging AS SELECT * FROM events WHERE 0;");
+    await db.execute("DELETE FROM events_restore_backup;");
+    await db.execute("INSERT INTO events_restore_backup SELECT * FROM events;");
+    await db.execute("DELETE FROM events_restore_staging;");
+
+    // 2. 將新行程完整寫入暫存表（尚未動到正式 events 表）
     try {
       for (const ev of events) {
-        await insertEventRow(sqliteDb, ev);
+        await db.execute(
+          `INSERT INTO events_restore_staging (
+             id, title, date, start_time, end_time, all_day, reminder_minutes,
+             category, note, done, recurrence, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          [
+            ev.id,
+            ev.title,
+            ev.date,
+            ev.start_time,
+            ev.end_time,
+            ev.all_day,
+            ev.reminder_minutes,
+            ev.category,
+            ev.note,
+            ev.done,
+            ev.recurrence,
+            ev.created_at,
+            ev.updated_at,
+          ]
+        );
+      }
+      const stagedRows = await db.select<{ cnt: number }[]>(
+        "SELECT COUNT(*) AS cnt FROM events_restore_staging;"
+      );
+      if ((stagedRows[0]?.cnt ?? -1) !== events.length) {
+        throw new Error("暫存筆數與備份檔案不符，已取消還原並保留原資料");
       }
     } catch (err) {
-      // 盡力回復舊資料避免還原中斷造成資料遺失
-      try {
-        await sqliteDb.execute("DELETE FROM events;");
-        for (const oldEv of previousEvents) {
-          await insertEventRow(sqliteDb, oldEv);
-        }
-      } catch {
-        // 交由外層顯示錯誤訊息
-      }
+      await db.execute("DELETE FROM events_restore_staging;").catch(() => {});
+      await db.execute("DELETE FROM events_restore_backup;").catch(() => {});
       throw err;
     }
+
+    // 3. 原子切換正式表（優先單一交易語句，若失敗則以保護表回滾）
+    let swapped = false;
+    try {
+      await db.execute(
+        "BEGIN IMMEDIATE; DELETE FROM events; INSERT INTO events SELECT * FROM events_restore_staging; DELETE FROM events_restore_staging; COMMIT;"
+      );
+      swapped = true;
+    } catch {
+      try {
+        await db.execute("ROLLBACK;");
+      } catch {
+        // 忽略無作用交易錯誤
+      }
+    }
+
+    if (!swapped) {
+      try {
+        await db.execute("DELETE FROM events;");
+        await db.execute("INSERT INTO events SELECT * FROM events_restore_staging;");
+        const finalRows = await db.select<{ cnt: number }[]>("SELECT COUNT(*) AS cnt FROM events;");
+        if ((finalRows[0]?.cnt ?? -1) !== events.length) {
+          throw new Error("還原筆數核對失敗");
+        }
+        await db.execute("DELETE FROM events_restore_staging;");
+      } catch (err) {
+        // 盡力從持久保護表恢復原資料
+        try {
+          await db.execute("DELETE FROM events;");
+          await db.execute("INSERT INTO events SELECT * FROM events_restore_backup;");
+          const restoredRows = await db.select<{ cnt: number }[]>("SELECT COUNT(*) AS cnt FROM events;");
+          if ((restoredRows[0]?.cnt ?? 0) === previousCount) {
+            await db.execute("DELETE FROM events_restore_backup;");
+          }
+        } catch {
+          // 保留 events_restore_backup 以便下次救回
+        }
+        throw err;
+      }
+    }
+
+    // 4. 確認切換成功後清理保護表
+    await db.execute("DELETE FROM events_restore_backup;").catch(() => {});
 
     if (settingsPatch) {
       const entries = Object.entries(settingsPatch) as [
@@ -668,7 +773,7 @@ export async function replaceAllFromBackup(
       for (const [key, value] of entries) {
         if (value !== undefined) {
           const safeValue = key === "home_layout" ? normalizeHomeLayout(value) : value;
-          await sqliteDb.execute(
+          await db.execute(
             "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
             [key, JSON.stringify(safeValue)]
           );
