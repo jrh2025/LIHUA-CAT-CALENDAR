@@ -158,10 +158,15 @@ export function SettingsSheet({
   const [reminderResult, setReminderResult] = useState<ReminderRescheduleResult | null>(null);
   const [spikeHint, setSpikeHint] = useState<string | null>(null);
 
-  // 每次開啟設定頁時刷新桌面小工具放置狀態
+  const sheetBodyRef = useRef<HTMLDivElement>(null);
+
+  // 每次開啟設定頁時刷新桌面小工具放置狀態並回到頂端
   useEffect(() => {
     if (open) {
       setWidgetSummary(getAndroidWidgetSummary());
+      if (sheetBodyRef.current) {
+        sheetBodyRef.current.scrollTop = 0;
+      }
     }
   }, [open]);
 
@@ -489,7 +494,7 @@ export function SettingsSheet({
           <div className="sheet-grab" aria-hidden="true" />
           <h2 className="sheet-title">設定</h2>
 
-          <div className="sheet-body">
+          <div ref={sheetBodyRef} className="sheet-body">
             {/* 字體三段大小 */}
             <div className="set-row set-row-stack">
               <div className="set-info">

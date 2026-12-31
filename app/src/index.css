@@ -53,6 +53,7 @@ button:focus-visible {
 .app-shell {
   width: 100%;
   max-width: 480px;
+  min-height: 100vh;
   min-height: 100dvh;
   margin: 0 auto;
   background: var(--screen);
@@ -1302,6 +1303,10 @@ button:focus-visible {
 /* ---------- 設定底部抽屜 ---------- */
 .sheet-backdrop {
   position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   inset: 0;
   background: rgba(50, 32, 14, 0.48);
   z-index: 40;
@@ -1313,9 +1318,13 @@ button:focus-visible {
 .sheet-card {
   width: 100%;
   max-width: 480px;
+  max-height: 88%;
+  max-height: 88vh;
   max-height: 88dvh;
+  overflow: hidden;
   background: var(--screen);
   border-radius: 26px 26px 0 0;
+  padding: 12px 16px 18px;
   padding: 12px 16px max(18px, env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
@@ -1339,7 +1348,10 @@ button:focus-visible {
 
 .sheet-body {
   overflow-y: auto;
-  flex: 1;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  flex: 1 1 auto;
   min-height: 0;
 }
 
@@ -1761,6 +1773,10 @@ button:focus-visible {
 /* ---------- 確認彈窗（M2） ---------- */
 .confirm-backdrop {
   position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   inset: 0;
   background: rgba(40, 24, 10, 0.56);
   z-index: 60;
@@ -2212,7 +2228,11 @@ button:focus-visible {
 
   .sheet-card {
     max-width: 600px;
+    max-height: 92%;
+    max-height: 92vh;
     max-height: 92dvh;
+    padding-left: 16px;
+    padding-right: 16px;
     padding-left: max(16px, env(safe-area-inset-left, 0px));
     padding-right: max(16px, env(safe-area-inset-right, 0px));
   }
@@ -2225,6 +2245,8 @@ button:focus-visible {
   }
 
   .hero {
+    --hero-h: 230px;
+    --hero-h: clamp(215px, 58vh, 250px);
     --hero-h: clamp(215px, 58dvh, 250px);
   }
 

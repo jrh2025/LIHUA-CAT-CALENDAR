@@ -8,6 +8,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.location.Location
 import android.location.LocationManager
 import android.net.Uri
@@ -18,11 +19,15 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.CalendarContract
 import android.provider.Settings
+import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import java.io.File
 import tw.xiaolihua.calendar.reminder.ReminderScheduler
 import tw.xiaolihua.calendar.widget.LihuaLargeWidgetProvider
@@ -265,8 +270,28 @@ class MainActivity : TauriActivity() {
     private var pendingLaunchDate: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        // 淺色系統列樣式（暖米色背景上時間與狀態圖示保持清晰深色）
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        )
         super.onCreate(savedInstanceState)
+
+        // 原生端統一套用系統狀態列／導覽列／螢幕挖孔／鍵盤安全內距，
+        // 修正 Android 9 等舊版 WebView 無法正確取得 CSS env(safe-area-inset-top) 的重疊問題
+        val contentView = findViewById<View>(android.R.id.content)
+        contentView.setBackgroundColor(Color.parseColor("#FFF8EC"))
+        ViewCompat.setOnApplyWindowInsetsListener(contentView) { view, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime()
+            )
+            view.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+        ViewCompat.requestApplyInsets(contentView)
+
         ReminderScheduler.ensureNotificationChannel(applicationContext)
         ReminderScheduler.rescheduleAll(applicationContext)
         WidgetMidnightScheduler.scheduleNext(applicationContext)
