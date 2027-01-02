@@ -14,6 +14,27 @@
 -keep class tw.xiaolihua.calendar.alarm.** { *; }
 -keep class tw.xiaolihua.calendar.steps.** { *; }
 
+# 保留 AndroidX Room / WorkManager / Startup / Lifecycle 反射建構類別，
+# 防止 AGP 9 / R8 full mode 移除無參建構子（如 WorkDatabase_Impl.<init>()）導致啟動閃退
+-keep class * extends androidx.room.RoomDatabase {
+    <init>(...);
+}
+-keep class androidx.work.impl.WorkDatabase_Impl { *; }
+-keep class androidx.work.impl.WorkDatabase_Impl$* { *; }
+-keep class androidx.work.impl.model.** { *; }
+-keep class androidx.work.** { *; }
+-keep class * extends androidx.work.ListenableWorker {
+    public <init>(...);
+}
+-keep class * extends androidx.work.InputMerger {
+    public <init>(...);
+}
+-keep class * extends androidx.startup.Initializer {
+    <init>(...);
+}
+-keep class androidx.startup.** { *; }
+-keep class androidx.lifecycle.ProcessLifecycleInitializer { *; }
+
 # 保留行號以利 Play Console 崩潰堆疊還原
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
