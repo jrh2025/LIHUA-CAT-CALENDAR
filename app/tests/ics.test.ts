@@ -177,6 +177,32 @@ describe(".ics 匯出與匯入互通", () => {
     }
   });
 
+  it("支援標準 RRULE 國曆循環匯出與匯入往返", () => {
+    const recEv: CalendarEvent = {
+      ...TIMED_EVENT,
+      id: "ev-rec",
+      recurrence: JSON.stringify({
+        freq: "weekly",
+        interval: 1,
+        byWeekday: [1, 3, 5],
+        count: 6,
+      }),
+    };
+    const ics = exportEventsToIcs([recEv]);
+    expect(ics).toContain("RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR;COUNT=6");
+    const parsed = parseIcsToEvents(ics);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.events[0].recurrence).toBeTruthy();
+      expect(JSON.parse(parsed.events[0].recurrence!)).toEqual({
+        freq: "weekly",
+        interval: 1,
+        byWeekday: [1, 3, 5],
+        count: 6,
+      });
+    }
+  });
+
   it("buildGoogleCalendarWebUrl 正確組裝時段與全天預填網址", () => {
     const timedUrl = buildGoogleCalendarWebUrl(TIMED_EVENT);
     expect(timedUrl).toContain("https://calendar.google.com/calendar/render?");

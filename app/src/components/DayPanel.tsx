@@ -1,26 +1,27 @@
-// 當日面板元件（顯示國曆／農曆／節氣／假日／建除十二神宜忌／完整行程 CRUD）
+// 當日面板元件（顯示國曆／農曆／節氣／假日／建除十二神宜忌／行程列表含明確編輯鈕與循環徽章）
 
 import catSitWave from "../assets/cat-poses/cat-sit-wave.png";
 import { WEEK_LABELS } from "../lib/constants";
 import { CATEGORY_META, formatEventTimeRange, formatReminderLabel } from "../lib/events";
 import { getHolidayForDate } from "../lib/holidays";
 import { formatDateKey, lunarLabel, solarTermOf, toLunar, yijiOf } from "../lib/lunar";
-import type { AppSettings, CalendarEvent, HolidayRecord } from "../types";
-import { CloseIcon, PawIcon } from "./Icons";
+import { formatRecurrenceLabel } from "../lib/recurrence";
+import type { AppSettings, CalendarEventInstance, HolidayRecord } from "../types";
+import { CloseIcon, EditIcon, PawIcon, RepeatIcon } from "./Icons";
 
 interface DayPanelProps {
   selectedDate: Date;
   settings: AppSettings;
   holidayMap: ReadonlyMap<string, HolidayRecord>;
-  dayEvents: readonly CalendarEvent[];
+  dayEvents: readonly CalendarEventInstance[];
   /** Android 環境是否尚未開啟通知權限（若未開啟則於有提醒之行程顯示提示） */
   showNotifDisabledTag: boolean;
-  /** 剛完成蓋印動畫之行程 id */
+  /** 剛完成蓋印動畫之行程鍵值（`${id}@${date}` 或 `${id}`） */
   recentlyStampedId: string | null;
   onAddEvent: () => void;
-  onEditEvent: (event: CalendarEvent) => void;
-  onToggleDone: (event: CalendarEvent) => void;
-  onRequestDelete: (event: CalendarEvent) => void;
+  onEditEvent: (event: CalendarEventInstance) => void;
+  onToggleDone: (event: CalendarEventInstance) => void;
+  onRequestDelete: (event: CalendarEventInstance) => void;
 }
 
 export function DayPanel({
@@ -40,7 +41,6 @@ export function DayPanel({
   const holiday = getHolidayForDate(selectedDate, lunar, term, holidayMap);
   const yiji = settings.show_yiji ? yijiOf(selectedDate, lunar) : null;
 
-  // 組裝副標資訊
   const metaParts: string[] = [];
   if (lunar) {
     metaParts.push(`農曆 ${lunar.year} 年 ${lunarLabel(lunar)}`);
@@ -116,11 +116,17 @@ export function DayPanel({
             {dayEvents.map((ev) => {
               const cat = CATEGORY_META[ev.category] ?? CATEGORY_META.other;
               const isDone = ev.done === 1;
+              const stampKey = `${ev.id}@${ev.date}`;
               const stampAnimate =
-                isDone && recentlyStampedId === ev.id && !settings.reduce_motion;
+                isDone &&
+                (recentlyStampedId === stampKey || recentlyStampedId === ev.id) &&
+                !settings.reduce_motion;
               const hasReminder = ev.reminder_minutes !== null;
+              const recLabel = ev.is_recurring
+                ? formatRecurrenceLabel(ev.recurrence, ev.series_start_date)
+                : "";
               return (
-                <li key={ev.id} className={`event-item${isDone ? " is-done" : ""}`}>
+                <li key={stampKey} className={`event-item${isDone ? " is-done" : ""}`}>
                   <button
                     type="button"
                     className="event-main-btn"
@@ -137,6 +143,12 @@ export function DayPanel({
                       <span className="event-cat-name" style={{ color: cat.color }}>
                         {cat.label}
                       </span>
+                      {ev.is_recurring ? (
+                        <span className="event-rec-badge" title={recLabel}>
+                          <RepeatIcon className="event-rec-icon" />
+                          <span>{recLabel || "循環"}</span>
+                        </span>
+                      ) : null}
                     </div>
                     <div className="event-title">{ev.title}</div>
                     {ev.note ? <div className="event-note-preview">{ev.note}</div> : null}
@@ -146,6 +158,9 @@ export function DayPanel({
                         : "不提醒"}
                       {hasReminder && showNotifDisabledTag ? (
                         <span className="event-notif-warn">・通知未開啟</span>
+                      ) : null}
+                      {ev.has_override && ev.is_recurring ? (
+                        <span className="event-override-tag">・已單日調整</span>
                       ) : null}
                     </div>
                   </button>
@@ -160,6 +175,14 @@ export function DayPanel({
                   ) : null}
 
                   <div className="event-actions">
+                    <button
+                      type="button"
+                      className="event-act-btn is-edit-btn"
+                      aria-label={`修改行程：${ev.title}`}
+                      onClick={() => onEditEvent(ev)}
+                    >
+                      <EditIcon />
+                    </button>
                     <button
                       type="button"
                       className={`event-act-btn is-done-btn${isDone ? " is-checked" : ""}`}

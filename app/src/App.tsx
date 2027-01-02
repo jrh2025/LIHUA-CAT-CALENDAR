@@ -1,21 +1,43 @@
-// 《小狸花陪你過日子》主應用程式元件（M4 天氣模組＋貓天氣反應）
+// 《小狸花陪你過日子》主應用程式元件（v0.8.0 底部 4 分頁導覽：日曆／時間／記事／計步）
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarGrid } from "./components/CalendarGrid";
 import type { CatActionSignal } from "./components/CatActor";
+import { ClockTab } from "./components/ClockTab";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { DayPanel } from "./components/DayPanel";
-import { EventEditor } from "./components/EventEditor";
+import { EventEditor, type EventEditorDraft } from "./components/EventEditor";
 import { HeroScene, type HeroWeatherChip } from "./components/HeroScene";
-import { GearIcon } from "./components/Icons";
+import {
+  CalendarTabIcon,
+  ClockTabIcon,
+  GearIcon,
+  NotesTabIcon,
+  StepsTabIcon,
+} from "./components/Icons";
+import { NotesTab } from "./components/NotesTab";
+import {
+  RecurrenceScopeDialog,
+  type RecurrenceScope,
+} from "./components/RecurrenceScopeDialog";
 import { SettingsSheet } from "./components/SettingsSheet";
+import { StepsTab } from "./components/StepsTab";
 import { WeatherCard } from "./components/WeatherCard";
 import { unlockAudio } from "./lib/catAudio";
 import type { CatStateName, WeatherReactionMode } from "./lib/catMachine";
 import { APP_NAME, APP_SUBTITLE, DEFAULT_SETTINGS, FONT_SCALES } from "./lib/constants";
 import {
+  createAlarm,
   createEvent,
+  createNote,
+  deleteAlarm,
   deleteEvent,
+  deleteEventOverridesForEvent,
+  deleteNote,
+  getAllAlarms,
+  getAllNotes,
+  getDailyStepsRange,
+  getEventById,
   getEventCountsByRange,
   getEventsByDate,
   getHolidayMap,
@@ -23,14 +45,24 @@ import {
   getWeatherCache,
   initDatabase,
   isTauriRuntime,
+  toggleAlarmEnabled,
   toggleEventDone,
+  toggleNotePinned,
+  updateAlarm,
   updateEvent,
+  updateEventRecurrenceRaw,
+  updateNote,
   updateSetting,
+  upsertDailySteps,
+  upsertEventOverride,
+  type AlarmInput,
+  type NoteSaveInput,
 } from "./lib/db";
 import { isReminderInPast, isValidDateKey, type EventFormInput } from "./lib/events";
 import { createBundledHolidayMap } from "./lib/holidays";
 import { normalizeHomeLayout, splitLandscapeColumns } from "./lib/layout";
 import { addDays, formatDateKey } from "./lib/lunar";
+import { truncateRecurrenceBefore } from "./lib/recurrence";
 import {
   DEFAULT_WEATHER_CITY,
   WX_REACTION_LINES,
@@ -38,33 +70,47 @@ import {
   findNearestCity,
   isCacheFresh,
   isColdWeather,
+  isValidCustomLocation,
   isValidWeatherCity,
   wxInfo,
   type CachedWeather,
 } from "./lib/weather";
 import {
+  clearAndroidFiredOneShotAlarmIds,
   consumeAndroidLaunchDate,
+  consumeAndroidLaunchTab,
+  getAndroidFiredOneShotAlarmIds,
   getAndroidNotificationStatus,
+  getAndroidStepCounterStatus,
   refreshAndroidWidgets,
+  requestAndroidActivityPermission,
   requestAndroidCoarseLocation,
   requestAndroidNotificationPermission,
+  rescheduleAndroidAlarms,
+  syncAndroidStepsNow,
   syncNativeAfterEventChange,
   type NativeLocationEventDetail,
   type NotificationStatusResult,
+  type StepCounterStatusResult,
+  type StepSyncResult,
 } from "./lib/widgetBridge";
 import type {
+  AlarmRecord,
   AppSettings,
+  AppTabId,
   CalendarEvent,
+  CalendarEventInstance,
+  DailyStepRecord,
   DayEventCount,
   HolidayRecord,
   HomeBlockId,
+  NoteRecord,
   WeatherCity,
+  WeatherCustomLocation,
 } from "./types";
 
-/** 橫式／寬螢幕雙欄條件：橫向且寬度 >= 640px，或任意方向寬度 >= 768px */
 const LANDSCAPE_DUAL_QUERY = "(orientation: landscape) and (min-width: 640px), (min-width: 768px)";
 
-/** 偵測目前視窗是否應啟用橫式雙欄桌曆版面 */
 function useIsLandscapeDual(): boolean {
   const [isDual, setIsDual] = useState<boolean>(() => {
     if (typeof window === "undefined" || !window.matchMedia) return false;
@@ -83,22 +129,23 @@ function useIsLandscapeDual(): boolean {
   return isDual;
 }
 
-/** 取得目前本地零時日期物件 */
 function getLocalToday(): Date {
   const now = new Date();
   return new Date(now.getFullYear(), now.getMonth(), now.getDate());
 }
 
-/** 將 YYYY-MM-DD 轉為本地零時 Date 物件 */
 function parseDateKey(dateKey: string): Date {
   const [y, m, d] = dateKey.split("-").map(Number);
   return new Date(y, m - 1, d);
 }
 
+const VALID_TABS: readonly AppTabId[] = ["calendar", "clock", "notes", "steps"];
+
 export function App() {
   const isNative = useMemo(() => isTauriRuntime(), []);
   const isLandscapeDual = useIsLandscapeDual();
 
+  const [activeTab, setActiveTab] = useState<AppTabId>("calendar");
   const [today, setToday] = useState<Date>(() => getLocalToday());
   const [viewYear, setViewYear] = useState<number>(() => getLocalToday().getFullYear());
   const [viewMonth, setViewMonth] = useState<number>(() => getLocalToday().getMonth());
@@ -108,21 +155,42 @@ export function App() {
     createBundledHolidayMap()
   );
   const [eventCounts, setEventCounts] = useState<Map<string, DayEventCount>>(() => new Map());
-  const [dayEvents, setDayEvents] = useState<CalendarEvent[]>([]);
+  const [dayEvents, setDayEvents] = useState<CalendarEventInstance[]>([]);
   const [eventsVersion, setEventsVersion] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dbError, setDbError] = useState<string | null>(null);
 
-  // M2 行程編輯器、刪除確認、蓋印動畫、通知權限與 Toast 狀態
+  // 鬧鐘、記事本、計步器狀態
+  const [alarms, setAlarms] = useState<AlarmRecord[]>([]);
+  const [notes, setNotes] = useState<NoteRecord[]>([]);
+  const [stepRecords, setStepRecords] = useState<DailyStepRecord[]>([]);
+  const [stepSensorStatus, setStepSensorStatus] = useState<StepCounterStatusResult>(() =>
+    getAndroidStepCounterStatus()
+  );
+
+  // 行程編輯器、草稿、循環範圍彈窗、刪除確認、蓋印動畫、通知權限與 Toast 狀態
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<CalendarEvent | null>(null);
+  const [editorDraft, setEditorDraft] = useState<EventEditorDraft | null>(null);
+  const [editorScope, setEditorScope] = useState<{
+    scope: RecurrenceScope;
+    occurrenceDate: string;
+    seriesEventId: string;
+  } | null>(null);
+
+  const [scopeDialogState, setScopeDialogState] = useState<{
+    mode: "edit" | "delete";
+    instance: CalendarEventInstance;
+  } | null>(null);
+
+  const [deleteTarget, setDeleteTarget] = useState<CalendarEventInstance | null>(null);
   const [recentlyStampedId, setRecentlyStampedId] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [notifStatus, setNotifStatus] = useState<NotificationStatusResult>(() =>
     getAndroidNotificationStatus()
   );
-  // M4 天氣狀態（預設台南，支援 stale-while-revalidate 快取）
+
+  // 天氣狀態
   const [weatherData, setWeatherData] = useState<CachedWeather | null>(null);
   const [weatherLoading, setWeatherLoading] = useState(false);
   const [weatherError, setWeatherError] = useState<string | null>(null);
@@ -132,7 +200,7 @@ export function App() {
   const activeCityRef = useRef<WeatherCity>(DEFAULT_WEATHER_CITY);
   const shouldReactWeatherRef = useRef(false);
 
-  // M3 貓咪互動訊號（翻月追光點、完成蓋印、解除靜音、天氣反應）
+  // 貓咪互動訊號
   const [catActionSignal, setCatActionSignal] = useState<CatActionSignal | null>(null);
   const actionSeqRef = useRef(0);
   const emitCatAction = useCallback(
@@ -172,7 +240,6 @@ export function App() {
   const toastTimerRef = useRef<number | null>(null);
   const stampTimerRef = useRef<number | null>(null);
 
-  // 全域首次指標互動時解鎖 WebAudio 音訊（未互動前絕不自動喵叫）
   useEffect(() => {
     const onPointerDown = () => unlockAudio();
     document.addEventListener("pointerdown", onPointerDown, { passive: true });
@@ -204,27 +271,94 @@ export function App() {
     setSelectedDate(target);
     setViewYear(target.getFullYear());
     setViewMonth(target.getMonth());
+    setActiveTab("calendar");
   }, []);
 
-  // 初始化 SQLite／本機資料並載入設定、假日表與通知點擊日期
+  const reloadAlarms = useCallback(async () => {
+    const list = await getAllAlarms().catch(() => []);
+    setAlarms(list);
+  }, []);
+
+  /** 將原生已觸發的單次鬧鐘同步關閉於 SQLite，避免重複響鈴與狀態不一致 */
+  const syncFiredOneShotAlarms = useCallback(async () => {
+    const firedIds = getAndroidFiredOneShotAlarmIds();
+    if (firedIds.length === 0) return;
+    let updated = false;
+    for (const id of firedIds) {
+      await toggleAlarmEnabled(id, false).catch(() => {});
+      updated = true;
+    }
+    clearAndroidFiredOneShotAlarmIds();
+    if (updated) {
+      await reloadAlarms();
+      rescheduleAndroidAlarms();
+    }
+  }, [reloadAlarms]);
+
+  const reloadNotes = useCallback(async () => {
+    const list = await getAllNotes().catch(() => []);
+    setNotes(list);
+  }, []);
+
+  const reloadSteps = useCallback(async (anchorToday: Date = today) => {
+    const endKey = formatDateKey(anchorToday);
+    const startKey = formatDateKey(addDays(anchorToday, -60));
+    const list = await getDailyStepsRange(startKey, endKey).catch(() => []);
+    setStepRecords(list);
+  }, [today]);
+
+  const persistNativeStepsHistory = useCallback(
+    async (payload: StepSyncResult, goal: number) => {
+      const entries = Object.entries(payload.history ?? {});
+      for (const [dateKey, steps] of entries) {
+        if (isValidDateKey(dateKey) && typeof steps === "number" && Number.isFinite(steps)) {
+          await upsertDailySteps(dateKey, steps, goal).catch(() => {});
+        }
+      }
+      if (payload.todayKey && isValidDateKey(payload.todayKey)) {
+        await upsertDailySteps(payload.todayKey, payload.todaySteps, goal).catch(() => {});
+      }
+      await reloadSteps();
+    },
+    [reloadSteps]
+  );
+
+  // 初始化 SQLite／本機資料
   useEffect(() => {
     let active = true;
     (async () => {
       try {
         await initDatabase();
-        const [loadedSettings, loadedHolidays] = await Promise.all([
+        const [loadedSettings, loadedHolidays, loadedAlarms, loadedNotes] = await Promise.all([
           getSettings(),
           getHolidayMap(),
+          getAllAlarms(),
+          getAllNotes(),
         ]);
         if (!active) return;
         setSettings(loadedSettings);
-        if (loadedHolidays.size > 0) {
-          setHolidayMap(loadedHolidays);
-        }
+        if (loadedHolidays.size > 0) setHolidayMap(loadedHolidays);
+        setAlarms(loadedAlarms);
+        setNotes(loadedNotes);
+        await syncFiredOneShotAlarms();
         refreshNotifStatus();
+        setStepSensorStatus(getAndroidStepCounterStatus());
+
+        // 啟動時同步原生步數快取至 SQLite daily_steps
+        const nativeSteps = syncAndroidStepsNow();
+        if (nativeSteps.available && nativeSteps.ok) {
+          await persistNativeStepsHistory(nativeSteps, loadedSettings.step_goal);
+        } else {
+          await reloadSteps(getLocalToday());
+        }
+
         const launchDate = consumeAndroidLaunchDate();
         if (launchDate) {
           navigateToDateKey(launchDate);
+        }
+        const launchTab = consumeAndroidLaunchTab();
+        if (launchTab && VALID_TABS.includes(launchTab as AppTabId)) {
+          setActiveTab(launchTab as AppTabId);
         }
       } catch (err) {
         if (!active) return;
@@ -234,32 +368,59 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [navigateToDateKey, refreshNotifStatus]);
+  }, [navigateToDateKey, persistNativeStepsHistory, refreshNotifStatus, reloadSteps]);
 
-  // 監聽原生通知權限變更與通知點擊跳轉日期事件
+  // 監聽原生通知權限、日期導覽、分頁導覽與步數更新事件
   useEffect(() => {
-    const onPermissionChanged = () => refreshNotifStatus();
+    const onPermissionChanged = () => {
+      refreshNotifStatus();
+      setStepSensorStatus(getAndroidStepCounterStatus());
+    };
     const onNavigateDate = (ev: Event) => {
       const custom = ev as CustomEvent<string>;
-      if (typeof custom.detail === "string") {
-        navigateToDateKey(custom.detail);
+      if (typeof custom.detail === "string") navigateToDateKey(custom.detail);
+    };
+    const onNavigateTab = (ev: Event) => {
+      const custom = ev as CustomEvent<string>;
+      if (typeof custom.detail === "string" && VALID_TABS.includes(custom.detail as AppTabId)) {
+        setActiveTab(custom.detail as AppTabId);
       }
     };
+    const onStepsUpdated = (ev: Event) => {
+      const custom = ev as CustomEvent<Partial<StepSyncResult>>;
+      if (custom.detail && custom.detail.ok) {
+        const res: StepSyncResult = {
+          available: true,
+          ok: true,
+          todayKey: custom.detail.todayKey ?? formatDateKey(getLocalToday()),
+          todaySteps: typeof custom.detail.todaySteps === "number" ? custom.detail.todaySteps : 0,
+          history: custom.detail.history ?? {},
+          error: null,
+        };
+        setStepSensorStatus((prev) => ({ ...prev, todaySteps: res.todaySteps }));
+        persistNativeStepsHistory(res, settings.step_goal);
+      }
+    };
+
     window.addEventListener("lihua:permission-changed", onPermissionChanged);
     window.addEventListener("lihua:navigate-date", onNavigateDate);
+    window.addEventListener("lihua:navigate-tab", onNavigateTab);
+    window.addEventListener("lihua:steps-updated", onStepsUpdated);
     return () => {
       window.removeEventListener("lihua:permission-changed", onPermissionChanged);
       window.removeEventListener("lihua:navigate-date", onNavigateDate);
+      window.removeEventListener("lihua:navigate-tab", onNavigateTab);
+      window.removeEventListener("lihua:steps-updated", onStepsUpdated);
     };
-  }, [navigateToDateKey, refreshNotifStatus]);
+  }, [navigateToDateKey, persistNativeStepsHistory, refreshNotifStatus, settings.step_goal]);
 
-  // 即時同步字體縮放倍率至根元素 CSS 變數 --fs
+  // 字體縮放同步
   useEffect(() => {
     const scale = FONT_SCALES[settings.font_size] ?? 1.0;
     document.documentElement.style.setProperty("--fs", String(scale));
   }, [settings.font_size]);
 
-  // 載入目前月曆 42 格日期區間的行程統計（肉球點）
+  // 載入月曆 42 格行程統計（已展開循環）
   useEffect(() => {
     let active = true;
     const firstOfMonth = new Date(viewYear, viewMonth, 1);
@@ -271,16 +432,14 @@ export function App() {
       .then((counts) => {
         if (active) setEventCounts(counts);
       })
-      .catch(() => {
-        // 統計載入失敗時不阻擋月曆渲染
-      });
+      .catch(() => {});
 
     return () => {
       active = false;
     };
   }, [viewYear, viewMonth, settings.week_start, eventsVersion]);
 
-  // 載入所選日期的行程列表
+  // 載入所選日期行程列表（已展開循環＋套用單日覆寫）
   useEffect(() => {
     let active = true;
     const key = formatDateKey(selectedDate);
@@ -296,7 +455,7 @@ export function App() {
     };
   }, [selectedDate, eventsVersion]);
 
-  // 跨午夜日期檢查：每分鐘與 App 回到前景時重新核對本地日期與通知權限狀態
+  // 跨午夜日期檢查
   useEffect(() => {
     const checkToday = () => {
       const nextToday = getLocalToday();
@@ -311,6 +470,8 @@ export function App() {
       if (!document.hidden) {
         checkToday();
         refreshNotifStatus();
+        syncFiredOneShotAlarms();
+        setStepSensorStatus(getAndroidStepCounterStatus());
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
@@ -318,9 +479,8 @@ export function App() {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [refreshNotifStatus]);
+  }, [refreshNotifStatus, syncFiredOneShotAlarms]);
 
-  // 清除計時器避免記憶體洩漏
   useEffect(() => {
     return () => {
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
@@ -328,9 +488,13 @@ export function App() {
     };
   }, []);
 
-  // 載入指定城市天氣（stale-while-revalidate：先顯示快取，過期或強制更新時背景抓 API）
+  // 天氣載入（支援 368 鄉鎮市區、舊版縣市名與自訂全球搜尋座標）
   const loadWeatherForCity = useCallback(
-    async (city: WeatherCity, options?: { force?: boolean; react?: boolean }) => {
+    async (
+      city: WeatherCity,
+      customLoc: WeatherCustomLocation | null,
+      options?: { force?: boolean; react?: boolean }
+    ) => {
       const reqId = ++weatherReqSeqRef.current;
       activeCityRef.current = city;
       setWeatherError(null);
@@ -355,7 +519,7 @@ export function App() {
 
       setWeatherLoading(true);
       try {
-        const fresh = await fetchCityWeather(city);
+        const fresh = await fetchCityWeather(city, customLoc);
         if (reqId !== weatherReqSeqRef.current) return;
         setWeatherData(fresh);
         setWeatherError(null);
@@ -377,15 +541,23 @@ export function App() {
     [triggerCatWeatherReaction]
   );
 
-  // 初始化時與切換城市時自動載入天氣
-  useEffect(() => {
-    const city: WeatherCity = isValidWeatherCity(settings.weather_city)
+  const activeCustomLocation =
+    settings.weather_custom_location &&
+    isValidCustomLocation(settings.weather_custom_location) &&
+    settings.weather_custom_location.name === settings.weather_city
+      ? settings.weather_custom_location
+      : null;
+
+  const activeCity: WeatherCity =
+    activeCustomLocation || isValidWeatherCity(settings.weather_city)
       ? settings.weather_city
       : DEFAULT_WEATHER_CITY;
-    loadWeatherForCity(city, { react: shouldReactWeatherRef.current });
-  }, [loadWeatherForCity, settings.weather_city]);
 
-  // 切換檢視月份（支援跨年）並觸發貓咪追光點動畫
+  useEffect(() => {
+    loadWeatherForCity(activeCity, activeCustomLocation, { react: shouldReactWeatherRef.current });
+  }, [loadWeatherForCity, activeCity, activeCustomLocation]);
+
+  // 翻月與鍵盤操作（僅日曆分頁）
   const handleShiftMonth = useCallback(
     (delta: number) => {
       setViewMonth((prevMonth) => {
@@ -402,10 +574,9 @@ export function App() {
     [emitCatAction]
   );
 
-  // 鍵盤左右方向鍵翻月（輸入元件聚焦或彈窗開啟時略過）
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (editorOpen || deleteTarget) return;
+      if (activeTab !== "calendar" || editorOpen || deleteTarget || scopeDialogState) return;
       if (settingsOpen) {
         if (e.key === "Escape") setSettingsOpen(false);
         return;
@@ -417,7 +588,7 @@ export function App() {
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [handleShiftMonth, settingsOpen, editorOpen, deleteTarget]);
+  }, [activeTab, handleShiftMonth, settingsOpen, editorOpen, deleteTarget, scopeDialogState]);
 
   const handleJumpToMonth = useCallback(
     (year: number, monthIndex: number) => {
@@ -459,7 +630,6 @@ export function App() {
       updateSetting(key, value).catch((err) => {
         setDbError(err instanceof Error ? err.message : "設定儲存失敗");
       });
-      // 由靜音切回有聲時播放一聲輕喵回饋
       if (key === "muted" && value === false) {
         emitCatAction("unmute");
       }
@@ -467,15 +637,16 @@ export function App() {
     [emitCatAction]
   );
 
-  // 處理定位座標回傳（Android 原生事件與 Web Geolocation 共用）
+  // 定位（比對台灣 368 鄉鎮市區）
   const applyLocatedCoords = useCallback(
     (detail: NativeLocationEventDetail) => {
       setLocating(false);
       if (detail.ok && typeof detail.lat === "number" && typeof detail.lon === "number") {
         const nearest = findNearestCity(detail.lat, detail.lon);
         shouldReactWeatherRef.current = true;
+        handleUpdateSetting("weather_custom_location", null);
         handleUpdateSetting("weather_city", nearest);
-        showToast(`已定位，顯示最近城市：${nearest}`);
+        showToast(`已定位，顯示最近地點：${nearest}`);
       } else {
         showToast(`暫時無法定位，維持目前地點：${activeCityRef.current}`);
       }
@@ -486,23 +657,18 @@ export function App() {
   useEffect(() => {
     const onLocationResult = (ev: Event) => {
       const custom = ev as CustomEvent<NativeLocationEventDetail>;
-      if (custom.detail) {
-        applyLocatedCoords(custom.detail);
-      }
+      if (custom.detail) applyLocatedCoords(custom.detail);
     };
     window.addEventListener("lihua:location-result", onLocationResult);
     return () => window.removeEventListener("lihua:location-result", onLocationResult);
   }, [applyLocatedCoords]);
 
-  // 點按定位按鈕：僅於此刻請求粗略位置（拒絕或失敗一律回台南）
   const handleLocateWeather = useCallback(() => {
     if (locating) return;
     setLocating(true);
-    showToast("定位中，找離你最近的城市…");
+    showToast("定位中，找離你最近的鄉鎮市區…");
 
-    if (requestAndroidCoarseLocation()) {
-      return;
-    }
+    if (requestAndroidCoarseLocation()) return;
 
     if (!navigator.geolocation) {
       applyLocatedCoords({ ok: false, reason: "unsupported" });
@@ -511,11 +677,7 @@ export function App() {
 
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        applyLocatedCoords({
-          ok: true,
-          lat: pos.coords.latitude,
-          lon: pos.coords.longitude,
-        });
+        applyLocatedCoords({ ok: true, lat: pos.coords.latitude, lon: pos.coords.longitude });
       },
       () => {
         applyLocatedCoords({ ok: false, reason: "denied" });
@@ -524,25 +686,138 @@ export function App() {
     );
   }, [applyLocatedCoords, locating, showToast]);
 
-  // 開啟新增／編輯行程抽屜
+  // ---------- 行程新增／編輯／循環範圍／完成／刪除 ----------
   const handleOpenAdd = useCallback(() => {
+    setEditorDraft(null);
     setEditingEvent(null);
+    setEditorScope(null);
     setEditorOpen(true);
   }, []);
 
-  const handleOpenEdit = useCallback((ev: CalendarEvent) => {
+  const handleOpenEdit = useCallback((ev: CalendarEventInstance) => {
+    if (ev.is_recurring) {
+      setScopeDialogState({ mode: "edit", instance: ev });
+      return;
+    }
+    setEditorDraft(null);
+    setEditorScope(null);
     setEditingEvent(ev);
     setEditorOpen(true);
   }, []);
 
-  // 儲存行程（新增或更新）：首次設定提醒時才請求 Android 13+ 通知權限
+  const handleRequestDelete = useCallback((ev: CalendarEventInstance) => {
+    if (ev.is_recurring) {
+      setScopeDialogState({ mode: "delete", instance: ev });
+      return;
+    }
+    setDeleteTarget(ev);
+  }, []);
+
+  const handleScopeSelected = useCallback(
+    async (scope: RecurrenceScope) => {
+      if (!scopeDialogState) return;
+      const { mode, instance } = scopeDialogState;
+      setScopeDialogState(null);
+
+      if (mode === "edit") {
+        setEditorDraft(null);
+        if (scope === "all") {
+          const master = (await getEventById(instance.id)) ?? instance;
+          setEditingEvent(master);
+          setEditorScope({ scope: "all", occurrenceDate: instance.date, seriesEventId: instance.id });
+        } else if (scope === "single") {
+          setEditingEvent(instance);
+          setEditorScope({
+            scope: "single",
+            occurrenceDate: instance.date,
+            seriesEventId: instance.id,
+          });
+        } else {
+          // future：以當天為新系列起始日
+          setEditingEvent({ ...instance, date: instance.date });
+          setEditorScope({
+            scope: "future",
+            occurrenceDate: instance.date,
+            seriesEventId: instance.id,
+          });
+        }
+        setEditorOpen(true);
+        return;
+      }
+
+      // delete 範圍處理
+      try {
+        if (scope === "single") {
+          await upsertEventOverride(instance.id, instance.date, { status: "skipped" });
+          showToast(`已略過 ${instance.date.replace(/-/g, "/")} 這一天`);
+        } else if (scope === "future") {
+          const master = await getEventById(instance.id);
+          if (master) {
+            const cut = truncateRecurrenceBefore(master, instance.date);
+            if (cut.shouldDeleteOriginal) {
+              await deleteEvent(master.id);
+            } else {
+              await updateEventRecurrenceRaw(master.id, cut.updatedRecurrence);
+              await deleteEventOverridesForEvent(master.id, instance.date);
+            }
+          }
+          showToast("已停止這天及之後的循環行程");
+        } else {
+          await deleteEvent(instance.id);
+          showToast("已刪除全部循環行程");
+        }
+        syncNativeAfterEventChange();
+        handleEventsChanged();
+      } catch (err) {
+        showToast(`刪除失敗：${err instanceof Error ? err.message : "請再試一次"}`);
+      }
+    },
+    [handleEventsChanged, scopeDialogState, showToast]
+  );
+
   const handleSaveEvent = useCallback(
     async (input: EventFormInput, editingId: string | null) => {
-      const saved = editingId
-        ? await updateEvent(editingId, input)
-        : await createEvent(input);
+      let saved: CalendarEvent;
 
-      // 若本次有設定提醒且尚未取得通知權限，且提醒時間尚未過去，請求權限
+      if (editorScope && editorScope.scope === "single") {
+        await upsertEventOverride(editorScope.seriesEventId, editorScope.occurrenceDate, {
+          title: input.title,
+          start_time: input.all_day ? null : input.start_time,
+          end_time: input.all_day || !input.end_time ? null : input.end_time,
+          all_day: input.all_day ? 1 : 0,
+          reminder_minutes: input.reminder_minutes,
+          category: input.category,
+          note: input.note,
+        });
+        saved = {
+          ...(editingEvent as CalendarEvent),
+          title: input.title,
+          start_time: input.all_day ? null : input.start_time,
+          end_time: input.all_day || !input.end_time ? null : input.end_time,
+          all_day: input.all_day ? 1 : 0,
+          reminder_minutes: input.reminder_minutes,
+          category: input.category,
+          note: input.note,
+          date: editorScope.occurrenceDate,
+        };
+      } else if (editorScope && editorScope.scope === "future") {
+        const master = await getEventById(editorScope.seriesEventId);
+        if (master) {
+          const cut = truncateRecurrenceBefore(master, editorScope.occurrenceDate);
+          if (cut.shouldDeleteOriginal) {
+            await deleteEvent(master.id);
+          } else {
+            await updateEventRecurrenceRaw(master.id, cut.updatedRecurrence);
+            await deleteEventOverridesForEvent(master.id, editorScope.occurrenceDate);
+          }
+        }
+        saved = await createEvent(input);
+      } else if (editingId) {
+        saved = await updateEvent(editingId, input);
+      } else {
+        saved = await createEvent(input);
+      }
+
       if (
         saved.reminder_minutes !== null &&
         !isReminderInPast(saved) &&
@@ -556,6 +831,8 @@ export function App() {
       refreshNotifStatus();
       setEditorOpen(false);
       setEditingEvent(null);
+      setEditorDraft(null);
+      setEditorScope(null);
       navigateToDateKey(saved.date);
       handleEventsChanged();
 
@@ -569,19 +846,31 @@ export function App() {
         showToast(editingId ? "已更新行程與提醒" : "已新增行程，鈴鐺會提醒你");
       }
     },
-    [handleEventsChanged, navigateToDateKey, notifStatus, refreshNotifStatus, showToast]
+    [
+      editingEvent,
+      editorScope,
+      handleEventsChanged,
+      navigateToDateKey,
+      notifStatus,
+      refreshNotifStatus,
+      showToast,
+    ]
   );
 
-  // 切換行程完成狀態（完成時播放肉球蓋印動畫）
   const handleToggleDone = useCallback(
-    async (ev: CalendarEvent) => {
+    async (ev: CalendarEventInstance) => {
       const nextDone = ev.done !== 1;
+      const stampKey = `${ev.id}@${ev.date}`;
       try {
-        await toggleEventDone(ev.id, nextDone);
+        if (ev.is_recurring) {
+          await upsertEventOverride(ev.id, ev.date, { status: nextDone ? "done" : "normal" });
+        } else {
+          await toggleEventDone(ev.id, nextDone);
+        }
         syncNativeAfterEventChange();
         handleEventsChanged();
         if (nextDone) {
-          setRecentlyStampedId(ev.id);
+          setRecentlyStampedId(stampKey);
           if (stampTimerRef.current !== null) window.clearTimeout(stampTimerRef.current);
           stampTimerRef.current = window.setTimeout(() => {
             setRecentlyStampedId(null);
@@ -590,7 +879,7 @@ export function App() {
           emitCatAction("event-done");
           showToast("完成！肉球印章蓋好了");
         } else {
-          setRecentlyStampedId((prev) => (prev === ev.id ? null : prev));
+          setRecentlyStampedId((prev) => (prev === stampKey ? null : prev));
           showToast("已取消完成");
         }
       } catch (err) {
@@ -600,7 +889,6 @@ export function App() {
     [emitCatAction, handleEventsChanged, showToast]
   );
 
-  // 確認刪除行程
   const handleConfirmDelete = useCallback(async () => {
     if (!deleteTarget) return;
     const target = deleteTarget;
@@ -615,9 +903,98 @@ export function App() {
     }
   }, [deleteTarget, handleEventsChanged, showToast]);
 
-  const activeCity: WeatherCity = isValidWeatherCity(settings.weather_city)
-    ? settings.weather_city
-    : DEFAULT_WEATHER_CITY;
+  // 記事一鍵轉行程
+  const handleConvertNoteToEvent = useCallback((draft: { title: string; note: string }) => {
+    setEditingEvent(null);
+    setEditorScope(null);
+    setEditorDraft(draft);
+    setActiveTab("calendar");
+    setEditorOpen(true);
+  }, []);
+
+  // 鬧鐘 CRUD wrappers
+  const handleCreateAlarm = useCallback(
+    async (input: AlarmInput) => {
+      await createAlarm(input);
+      await reloadAlarms();
+    },
+    [reloadAlarms]
+  );
+  const handleUpdateAlarm = useCallback(
+    async (id: string, input: AlarmInput) => {
+      await updateAlarm(id, input);
+      await reloadAlarms();
+    },
+    [reloadAlarms]
+  );
+  const handleToggleAlarm = useCallback(
+    async (id: string, enabled: boolean) => {
+      await toggleAlarmEnabled(id, enabled);
+      await reloadAlarms();
+    },
+    [reloadAlarms]
+  );
+  const handleDeleteAlarm = useCallback(
+    async (id: string) => {
+      await deleteAlarm(id);
+      await reloadAlarms();
+    },
+    [reloadAlarms]
+  );
+
+  // 記事 CRUD wrappers
+  const handleCreateNote = useCallback(
+    async (input: NoteSaveInput) => {
+      await createNote(input);
+      await reloadNotes();
+    },
+    [reloadNotes]
+  );
+  const handleUpdateNote = useCallback(
+    async (id: string, input: NoteSaveInput) => {
+      await updateNote(id, input);
+      await reloadNotes();
+    },
+    [reloadNotes]
+  );
+  const handleToggleNotePin = useCallback(
+    async (id: string, pinned: boolean) => {
+      await toggleNotePinned(id, pinned);
+      await reloadNotes();
+    },
+    [reloadNotes]
+  );
+  const handleDeleteNote = useCallback(
+    async (id: string) => {
+      await deleteNote(id);
+      await reloadNotes();
+    },
+    [reloadNotes]
+  );
+
+  // 計步器同步與預覽模擬
+  const handleSyncStepsNow = useCallback(async () => {
+    const res = syncAndroidStepsNow();
+    if (res.available && res.ok) {
+      await persistNativeStepsHistory(res, settings.step_goal);
+      setStepSensorStatus(getAndroidStepCounterStatus());
+      showToast(`已同步最新步數：${res.todaySteps.toLocaleString()} 步`);
+    } else {
+      await reloadSteps();
+      showToast("已重新讀取本機步數紀錄");
+    }
+  }, [persistNativeStepsHistory, reloadSteps, settings.step_goal, showToast]);
+
+  const handleAddDemoSteps = useCallback(
+    async (delta: number) => {
+      const todayKey = formatDateKey(today);
+      const cur = stepRecords.find((r) => r.date === todayKey)?.steps ?? 0;
+      await upsertDailySteps(todayKey, cur + delta, settings.step_goal);
+      await reloadSteps(today);
+      showToast(`已模擬新增 ${delta} 步`);
+    },
+    [reloadSteps, settings.step_goal, stepRecords, today, showToast]
+  );
 
   const liveWeatherInfo = weatherData ? wxInfo(weatherData.payload.current.code) : null;
   const wxMode: WeatherReactionMode = liveWeatherInfo ? liveWeatherInfo.mode : "default";
@@ -628,10 +1005,7 @@ export function App() {
     [settings.home_layout]
   );
   const isWeatherCardVisible = homeLayout.some((b) => b.id === "weather" && b.visible);
-  const landscapeColumns = useMemo(
-    () => splitLandscapeColumns(homeLayout),
-    [homeLayout]
-  );
+  const landscapeColumns = useMemo(() => splitLandscapeColumns(homeLayout), [homeLayout]);
 
   const weatherChip: HeroWeatherChip | null =
     weatherData && liveWeatherInfo
@@ -688,7 +1062,9 @@ export function App() {
             locating={locating}
             errorMsg={weatherError}
             onLocate={handleLocateWeather}
-            onRefresh={() => loadWeatherForCity(activeCity, { force: true, react: true })}
+            onRefresh={() =>
+              loadWeatherForCity(activeCity, activeCustomLocation, { force: true, react: true })
+            }
           />
         );
       case "calendar":
@@ -720,14 +1096,14 @@ export function App() {
             onAddEvent={handleOpenAdd}
             onEditEvent={handleOpenEdit}
             onToggleDone={handleToggleDone}
-            onRequestDelete={setDeleteTarget}
+            onRequestDelete={handleRequestDelete}
           />
         );
     }
   };
 
   return (
-    <div className="app-shell">
+    <div className="app-shell has-bottom-nav">
       <header className="app-bar">
         <div className="app-brand">
           <h1 className="app-brand-title">{APP_NAME}</h1>
@@ -752,53 +1128,147 @@ export function App() {
         </div>
       ) : null}
 
-      <main className={`app-main${isLandscapeDual ? " is-dual" : ""}`}>
-        {isLandscapeDual ? (
-          landscapeColumns.left.length > 0 && landscapeColumns.right.length > 0 ? (
-            <div className="app-columns">
-              <div className="app-col app-col-left">
-                {landscapeColumns.left.map((id) => renderHomeBlock(id))}
+      <main className={`app-main${activeTab === "calendar" && isLandscapeDual ? " is-dual" : ""}`}>
+        {activeTab === "calendar" ? (
+          isLandscapeDual ? (
+            landscapeColumns.left.length > 0 && landscapeColumns.right.length > 0 ? (
+              <div className="app-columns">
+                <div className="app-col app-col-left">
+                  {landscapeColumns.left.map((id) => renderHomeBlock(id))}
+                </div>
+                <div className="app-col app-col-right">
+                  {landscapeColumns.right.map((id) => renderHomeBlock(id))}
+                </div>
               </div>
-              <div className="app-col app-col-right">
-                {landscapeColumns.right.map((id) => renderHomeBlock(id))}
+            ) : (
+              <div className="app-col-single">
+                {[...landscapeColumns.left, ...landscapeColumns.right].map((id) =>
+                  renderHomeBlock(id)
+                )}
               </div>
-            </div>
+            )
           ) : (
-            <div className="app-col-single">
-              {[...landscapeColumns.left, ...landscapeColumns.right].map((id) =>
-                renderHomeBlock(id)
-              )}
-            </div>
+            homeLayout.filter((b) => b.visible).map((b) => renderHomeBlock(b.id))
           )
-        ) : (
-          homeLayout.filter((b) => b.visible).map((b) => renderHomeBlock(b.id))
-        )}
+        ) : null}
+
+        {activeTab === "clock" ? (
+          <ClockTab
+            alarms={alarms}
+            worldClocks={settings.world_clocks}
+            muted={settings.muted}
+            notifStatus={notifStatus}
+            onCreateAlarm={handleCreateAlarm}
+            onUpdateAlarm={handleUpdateAlarm}
+            onToggleAlarm={handleToggleAlarm}
+            onDeleteAlarm={handleDeleteAlarm}
+            onUpdateWorldClocks={(next) => handleUpdateSetting("world_clocks", next)}
+            onRequestNotifPermission={() => {
+              requestAndroidNotificationPermission();
+              window.setTimeout(refreshNotifStatus, 500);
+            }}
+            onShowToast={showToast}
+          />
+        ) : null}
+
+        {activeTab === "notes" ? (
+          <NotesTab
+            notes={notes}
+            onCreateNote={handleCreateNote}
+            onUpdateNote={handleUpdateNote}
+            onTogglePin={handleToggleNotePin}
+            onDeleteNote={handleDeleteNote}
+            onConvertToEvent={handleConvertNoteToEvent}
+            onShowToast={showToast}
+          />
+        ) : null}
+
+        {activeTab === "steps" ? (
+          <StepsTab
+            isNative={isNative}
+            todayKey={formatDateKey(today)}
+            stepGoal={settings.step_goal}
+            records={stepRecords}
+            sensorStatus={stepSensorStatus}
+            onSyncNow={handleSyncStepsNow}
+            onRequestPermission={() => {
+              requestAndroidActivityPermission();
+              window.setTimeout(() => {
+                setStepSensorStatus(getAndroidStepCounterStatus());
+              }, 800);
+            }}
+            onUpdateGoal={(goal) => handleUpdateSetting("step_goal", goal)}
+            onAddDemoSteps={handleAddDemoSteps}
+            onShowToast={showToast}
+          />
+        ) : null}
 
         {!isNative ? (
           <p className="app-pwa-footer" role="note">
-            網頁預覽模式：小工具與原生提醒需使用 Android App
+            網頁預覽模式：小工具、背景鬧鐘與硬體計步需使用 Android App
           </p>
         ) : null}
       </main>
+
+      {/* 固定底部 4 分頁導覽列 */}
+      <nav className="bottom-nav" aria-label="主要功能導覽">
+        {(
+          [
+            ["calendar", "日曆", CalendarTabIcon],
+            ["clock", "時間", ClockTabIcon],
+            ["notes", "記事", NotesTabIcon],
+            ["steps", "計步", StepsTabIcon],
+          ] as const
+        ).map(([id, label, Icon]) => {
+          const active = activeTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              className={`bottom-nav-btn${active ? " is-active" : ""}`}
+              aria-current={active ? "page" : undefined}
+              onClick={() => setActiveTab(id)}
+            >
+              <Icon />
+              <span>{label}</span>
+            </button>
+          );
+        })}
+      </nav>
 
       <EventEditor
         open={editorOpen}
         initialDate={formatDateKey(selectedDate)}
         defaultReminderMinutes={settings.default_reminder_minutes}
         editingEvent={editingEvent}
+        draft={editorDraft}
+        singleOverrideOnly={editorScope?.scope === "single"}
         onSave={handleSaveEvent}
         onShowToast={showToast}
         onClose={() => {
           setEditorOpen(false);
           setEditingEvent(null);
+          setEditorDraft(null);
+          setEditorScope(null);
         }}
+      />
+
+      <RecurrenceScopeDialog
+        open={scopeDialogState !== null}
+        mode={scopeDialogState?.mode ?? "edit"}
+        eventTitle={scopeDialogState?.instance.title ?? ""}
+        occurrenceDate={scopeDialogState?.instance.date ?? ""}
+        onSelect={handleScopeSelected}
+        onCancel={() => setScopeDialogState(null)}
       />
 
       <ConfirmDialog
         open={deleteTarget !== null}
         title="確定要刪除這筆行程嗎？"
         description={
-          deleteTarget ? `刪除「${deleteTarget.title}」後無法復原，對應的提醒也會一併取消。` : ""
+          deleteTarget
+            ? `即將刪除「${deleteTarget.title}」（${deleteTarget.date.replace(/-/g, "/")}），刪除後無法復原。`
+            : ""
         }
         confirmLabel="刪除行程"
         cancelLabel="保留"
@@ -816,9 +1286,10 @@ export function App() {
         onUpdateSetting={handleUpdateSetting}
         onSettingsReplaced={(nextSettings) => {
           setSettings(nextSettings);
-          if (isValidWeatherCity(nextSettings.weather_city)) {
-            activeCityRef.current = nextSettings.weather_city;
-          }
+          reloadAlarms();
+          reloadNotes();
+          reloadSteps();
+          rescheduleAndroidAlarms();
         }}
         onEventsChanged={handleEventsChanged}
         onRefreshNotifStatus={refreshNotifStatus}
@@ -827,12 +1298,10 @@ export function App() {
       />
 
       {toastMsg ? (
-        <div className="toast-bar" role="status" aria-live="polite">
+        <div className="toast" role="status" aria-live="polite">
           {toastMsg}
         </div>
       ) : null}
     </div>
   );
 }
-
-export default App;

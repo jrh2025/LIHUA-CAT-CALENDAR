@@ -12,6 +12,9 @@ import android.database.sqlite.SQLiteDatabase
 import android.os.Build
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import tw.xiaolihua.calendar.NativeBaseEvent
+import tw.xiaolihua.calendar.NativeEventOverride
+import tw.xiaolihua.calendar.RecurrenceExpander
 import tw.xiaolihua.calendar.widget.WidgetDbReader
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -224,29 +227,72 @@ object ReminderScheduler {
                     return RescheduleResult(0, 0, exactAllowed, granted, null)
                 }
 
+                val overrides = mutableMapOf<String, NativeEventOverride>()
+                val ovTableExists = db.rawQuery(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'event_overrides' LIMIT 1",
+                    null
+                ).use { c -> c.moveToFirst() }
+                if (ovTableExists) {
+                    db.rawQuery(
+                        """
+                        SELECT event_id, occurrence_date, status, title, start_time, end_time, all_day, reminder_minutes
+                        FROM event_overrides
+                        WHERE occurrence_date >= ? AND occurrence_date <= ?
+                        """.trimIndent(),
+                        arrayOf(todayKey, endDateKey)
+                    ).use { cursor ->
+                        while (cursor.moveToNext()) {
+                            val ov = NativeEventOverride(
+                                eventId = cursor.getString(0),
+                                occurrenceDate = cursor.getString(1),
+                                status = cursor.getString(2),
+                                title = if (cursor.isNull(3)) null else cursor.getString(3),
+                                startTime = if (cursor.isNull(4)) null else cursor.getString(4),
+                                endTime = if (cursor.isNull(5)) null else cursor.getString(5),
+                                allDay = if (cursor.isNull(6)) null else cursor.getInt(6) == 1,
+                                reminderMinutes = if (cursor.isNull(7)) null else cursor.getInt(7)
+                            )
+                            overrides[RecurrenceExpander.overrideKey(ov.eventId, ov.occurrenceDate)] = ov
+                        }
+                    }
+                }
+
                 db.rawQuery(
                     """
-                    SELECT id, title, date, start_time, all_day, reminder_minutes
+                    SELECT id, title, date, start_time, all_day, reminder_minutes, done, recurrence
                     FROM events
-                    WHERE done = 0
-                      AND reminder_minutes IS NOT NULL
-                      AND date >= ?
-                      AND date <= ?
+                    WHERE (recurrence IS NULL AND done = 0 AND reminder_minutes IS NOT NULL AND date >= ? AND date <= ?)
+                       OR (recurrence IS NOT NULL AND date <= ?)
                     ORDER BY date ASC, COALESCE(start_time, '') ASC
                     """.trimIndent(),
-                    arrayOf(todayKey, endDateKey)
+                    arrayOf(todayKey, endDateKey, endDateKey)
                 ).use { cursor ->
                     while (cursor.moveToNext()) {
-                        events.add(
-                            ScheduledEvent(
-                                id = cursor.getString(0),
-                                title = cursor.getString(1),
-                                date = cursor.getString(2),
-                                startTime = if (cursor.isNull(3)) null else cursor.getString(3),
-                                allDay = cursor.getInt(4) == 1,
-                                reminderMinutes = cursor.getInt(5)
-                            )
+                        val base = NativeBaseEvent(
+                            id = cursor.getString(0),
+                            title = cursor.getString(1),
+                            date = cursor.getString(2),
+                            startTime = if (cursor.isNull(3)) null else cursor.getString(3),
+                            allDay = cursor.getInt(4) == 1,
+                            reminderMinutes = if (cursor.isNull(5)) null else cursor.getInt(5),
+                            done = cursor.getInt(6) == 1,
+                            recurrenceJson = if (cursor.isNull(7)) null else cursor.getString(7)
                         )
+                        val expanded = RecurrenceExpander.expand(base, todayKey, endDateKey, overrides)
+                        for (occ in expanded) {
+                            if (!occ.done && occ.reminderMinutes != null) {
+                                events.add(
+                                    ScheduledEvent(
+                                        id = if (base.recurrenceJson != null) "${occ.id}@${occ.date}" else occ.id,
+                                        title = occ.title,
+                                        date = occ.date,
+                                        startTime = occ.startTime,
+                                        allDay = occ.allDay,
+                                        reminderMinutes = occ.reminderMinutes
+                                    )
+                                )
+                            }
+                        }
                     }
                 }
             }

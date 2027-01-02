@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- M4 天氣粗略定位（可選，點定位按鈕時才請求，絕不索取精確位置） -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- v0.8.0 計步器身體活動權限（省電硬體計數晶片，無常駐前景服務） -->
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
 
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
@@ -95,12 +97,18 @@
             android:name=".reminder.ReminderReceiver"
             android:exported="false" />
 
-        <!-- M2 開機／更新／時區／精確鬧鐘授權變更後自動重排提醒與更新小工具 -->
+        <!-- v0.8.0 鬧鐘與倒數計時器高優先通知廣播接收器 -->
+        <receiver
+            android:name=".alarm.AlarmReceiver"
+            android:exported="false" />
+
+        <!-- M2＋v0.8.0 開機／關機／更新／時區／精確鬧鐘授權變更後自動重排提醒、鬧鐘與計步快照 -->
         <receiver
             android:name=".reminder.BootReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.ACTION_SHUTDOWN" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
                 <action android:name="android.intent.action.TIME_SET" />

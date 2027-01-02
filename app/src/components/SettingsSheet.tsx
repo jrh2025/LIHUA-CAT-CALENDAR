@@ -11,7 +11,12 @@ import {
 import { APP_NAME, APP_VERSION, FONT_LABELS } from "../lib/constants";
 import {
   deleteSpikeTestEvents,
+  getAllAlarms,
+  getAllDailySteps,
+  getAllEventOverrides,
   getAllEvents,
+  getAllNoteAttachments,
+  getAllNotes,
   getEventCount,
   insertSpikeTestEvent,
   mergeImportedEvents,
@@ -33,7 +38,13 @@ import {
   normalizeHomeLayout,
   toggleHomeBlockVisible,
 } from "../lib/layout";
-import { WEATHER_CITY_GROUPS } from "../lib/weather";
+import {
+  OVERSEAS_CITIES,
+  TW_COUNTY_GROUPS,
+  filterLocalLocations,
+  getCountyOfLocation,
+  searchGlobalLocations,
+} from "../lib/weather";
 import {
   exportAndShareAndroidFile,
   getAndroidWidgetSummary,
@@ -43,6 +54,7 @@ import {
   openAndroidNotificationSettings,
   requestAndroidNotificationPermission,
   requestPinAndroidWidget,
+  rescheduleAndroidAlarms,
   syncNativeAfterEventChange,
   type NotificationStatusResult,
   type ReminderRescheduleResult,
@@ -55,6 +67,7 @@ import type {
   FontSizeKey,
   ReminderMinutes,
   WeatherCity,
+  WeatherCustomLocation,
 } from "../types";
 import { ConfirmDialog } from "./ConfirmDialog";
 
@@ -176,6 +189,21 @@ export function SettingsSheet({
   const [backupErrors, setBackupErrors] = useState<string[]>([]);
   const [pendingJson, setPendingJson] = useState<PendingJsonImport | null>(null);
 
+  // 天氣 368 鄉鎮市區兩段式選擇與全球城鎮搜尋狀態
+  const [selectedCounty, setSelectedCounty] = useState<string>(
+    () => getCountyOfLocation(settings.weather_city) || "台南市"
+  );
+  const [localFilterQuery, setLocalFilterQuery] = useState("");
+  const [globalSearchQuery, setGlobalSearchQuery] = useState("");
+  const [globalResults, setGlobalResults] = useState<WeatherCustomLocation[]>([]);
+  const [globalSearching, setGlobalSearching] = useState(false);
+  const [globalSearchError, setGlobalSearchError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const county = getCountyOfLocation(settings.weather_city);
+    if (county) setSelectedCounty(county);
+  }, [settings.weather_city]);
+
   // M6 Google 日曆 .ics 互通狀態
   const icsInputRef = useRef<HTMLInputElement>(null);
   const [icsBusy, setIcsBusy] = useState(false);
@@ -198,20 +226,36 @@ export function SettingsSheet({
     return `已下載：${filename}`;
   };
 
-  // ---------- JSON 備份匯出／匯入 ----------
+  // ---------- JSON 備份匯出／匯入（v2 完整資料） ----------
   const handleExportJson = async () => {
     setBackupBusy(true);
     setBackupErrors([]);
     try {
-      const events = await getAllEvents();
-      const payload = buildBackupPayload(events, settings);
+      const [events, eventOverrides, alarms, notes, noteAttachments, dailySteps] =
+        await Promise.all([
+          getAllEvents(),
+          getAllEventOverrides(),
+          getAllAlarms(),
+          getAllNotes(),
+          getAllNoteAttachments(),
+          getAllDailySteps(),
+        ]);
+      const payload = buildBackupPayload(events, settings, new Date(), {
+        event_overrides: eventOverrides,
+        alarms,
+        notes,
+        note_attachments: noteAttachments,
+        daily_steps: dailySteps,
+      });
       const filename = buildBackupFilename();
       const msg = exportFileCrossPlatform(
         filename,
         "application/json",
         JSON.stringify(payload, null, 2)
       );
-      onShowToast(`${msg}（共 ${events.length} 筆）`);
+      onShowToast(
+        `${msg}（行程 ${events.length}／鬧鐘 ${alarms.length}／記事 ${notes.length}）`
+      );
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setBackupErrors([`匯出失敗：${msg}`]);
@@ -256,12 +300,19 @@ export function SettingsSheet({
     setBackupBusy(true);
     setBackupErrors([]);
     try {
-      const nextSettings = await replaceAllFromBackup(data.events, data.settings);
+      const nextSettings = await replaceAllFromBackup(data.events, data.settings, {
+        event_overrides: data.event_overrides,
+        alarms: data.alarms,
+        notes: data.notes,
+        note_attachments: data.note_attachments,
+        daily_steps: data.daily_steps,
+      });
       onSettingsReplaced(nextSettings);
       onEventsChanged();
       syncNativeAfterEventChange();
+      rescheduleAndroidAlarms();
       onRefreshNotifStatus();
-      onShowToast(`已還原 ${data.events.length} 筆行程與設定`);
+      onShowToast(`已還原 ${data.events.length} 筆行程與完整備份（v${data.version}）`);
     } catch (err) {
       setBackupErrors([`還原失敗：${err instanceof Error ? err.message : String(err)}`]);
     } finally {
@@ -647,30 +698,175 @@ export function SettingsSheet({
               onToggle={(v) => onUpdateSetting("reduce_motion", v)}
             />
 
-            {/* M4 天氣地點（台灣 22 縣市＋海外熱門城市） */}
-            <div className="set-row set-row-stack">
+            {/* 天氣地點：台灣 368 鄉鎮市區＋海外熱門＋選用全球小鎮線上搜尋 */}
+            <div className="set-row set-row-stack wx-picker-card">
               <div className="set-info">
-                <div className="set-lab">天氣地點</div>
+                <div className="set-lab">天氣地點（目前：{settings.weather_city}）</div>
                 <div className="set-desc">
-                  支援台灣 22 縣市與海外熱門城市（預設台南），也可在主頁一鍵定位
+                  內建台灣 368 鄉鎮市區與海外熱門城市，也可線上搜尋全球小鎮
                 </div>
               </div>
+
+              <input
+                type="search"
+                className="field-input"
+                placeholder="快篩台灣鄉鎮或海外城市（如：永康、淡水、東京）"
+                aria-label="快篩台灣鄉鎮或海外城市"
+                value={localFilterQuery}
+                onChange={(e) => setLocalFilterQuery(e.target.value)}
+              />
+              {localFilterQuery.trim() ? (
+                <div className="wx-search-results">
+                  {filterLocalLocations(localFilterQuery).length === 0 ? (
+                    <div className="wx-search-empty">找不到符合的內建地點，可試試下方全球搜尋</div>
+                  ) : (
+                    filterLocalLocations(localFilterQuery).map((item) => (
+                      <button
+                        key={item.name}
+                        type="button"
+                        className="wx-search-chip"
+                        onClick={() => {
+                          onUpdateSetting("weather_custom_location", null);
+                          onUpdateSetting("weather_city", item.name);
+                          setLocalFilterQuery("");
+                          onShowToast(`已切換天氣地點：${item.label}`);
+                        }}
+                      >
+                        {item.label}
+                      </button>
+                    ))
+                  )}
+                </div>
+              ) : null}
+
+              <div className="wx-two-col">
+                <select
+                  className="set-select"
+                  aria-label="選擇台灣縣市"
+                  value={selectedCounty}
+                  onChange={(e) => {
+                    const county = e.target.value;
+                    setSelectedCounty(county);
+                    const first = TW_COUNTY_GROUPS.find((g) => g.county === county)?.districts[0];
+                    if (first) {
+                      onUpdateSetting("weather_custom_location", null);
+                      onUpdateSetting("weather_city", first.name);
+                    }
+                  }}
+                >
+                  {TW_COUNTY_GROUPS.map((g) => (
+                    <option key={g.county} value={g.county}>
+                      {g.county}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className="set-select"
+                  aria-label="選擇鄉鎮市區"
+                  value={
+                    TW_COUNTY_GROUPS.find((g) => g.county === selectedCounty)?.districts.some(
+                      (d) => d.name === settings.weather_city
+                    )
+                      ? settings.weather_city
+                      : ""
+                  }
+                  onChange={(e) => {
+                    if (!e.target.value) return;
+                    onUpdateSetting("weather_custom_location", null);
+                    onUpdateSetting("weather_city", e.target.value as WeatherCity);
+                  }}
+                >
+                  <option value="">選擇鄉鎮市區</option>
+                  {(TW_COUNTY_GROUPS.find((g) => g.county === selectedCounty)?.districts ?? []).map(
+                    (d) => (
+                      <option key={d.name} value={d.name}>
+                        {d.district}
+                      </option>
+                    )
+                  )}
+                </select>
+              </div>
+
               <select
                 className="set-select"
-                aria-label="天氣地點"
-                value={settings.weather_city}
-                onChange={(e) => onUpdateSetting("weather_city", e.target.value as WeatherCity)}
+                aria-label="選擇海外熱門城市"
+                value={
+                  OVERSEAS_CITIES.some((c) => c.name === settings.weather_city)
+                    ? settings.weather_city
+                    : ""
+                }
+                onChange={(e) => {
+                  if (!e.target.value) return;
+                  onUpdateSetting("weather_custom_location", null);
+                  onUpdateSetting("weather_city", e.target.value as WeatherCity);
+                }}
               >
-                {WEATHER_CITY_GROUPS.map((group) => (
-                  <optgroup key={group.region} label={group.region}>
-                    {group.cities.map((c) => (
-                      <option key={c.name} value={c.name}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </optgroup>
+                <option value="">或選擇海外熱門城市…</option>
+                {OVERSEAS_CITIES.map((c) => (
+                  <option key={c.name} value={c.name}>
+                    {c.name}
+                  </option>
                 ))}
               </select>
+
+              <div className="wx-global-search-row">
+                <input
+                  type="search"
+                  className="field-input"
+                  placeholder="選用：線上搜尋全球任意小鎮…"
+                  aria-label="線上搜尋全球任意小鎮"
+                  value={globalSearchQuery}
+                  onChange={(e) => setGlobalSearchQuery(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="spike-btn"
+                  disabled={globalSearching || globalSearchQuery.trim().length < 2}
+                  onClick={async () => {
+                    setGlobalSearching(true);
+                    setGlobalSearchError(null);
+                    try {
+                      const res = await searchGlobalLocations(globalSearchQuery);
+                      setGlobalResults(res);
+                      if (res.length === 0) {
+                        setGlobalSearchError("找不到相符的全球地點");
+                      }
+                    } catch (err) {
+                      setGlobalSearchError(
+                        err instanceof Error ? err.message : "線上搜尋暫時無法使用"
+                      );
+                    } finally {
+                      setGlobalSearching(false);
+                    }
+                  }}
+                >
+                  {globalSearching ? "搜尋中…" : "搜尋"}
+                </button>
+              </div>
+              {globalSearchError ? (
+                <div className="wx-search-empty">{globalSearchError}</div>
+              ) : null}
+              {globalResults.length > 0 ? (
+                <div className="wx-search-results">
+                  {globalResults.map((loc) => (
+                    <button
+                      key={`${loc.name}-${loc.lat}-${loc.lon}`}
+                      type="button"
+                      className="wx-search-chip"
+                      onClick={() => {
+                        onUpdateSetting("weather_custom_location", loc);
+                        onUpdateSetting("weather_city", loc.name);
+                        setGlobalResults([]);
+                        setGlobalSearchQuery("");
+                        onShowToast(`已切換天氣地點：${loc.name}`);
+                      }}
+                    >
+                      {loc.name}
+                      {loc.country ? `（${loc.country}）` : ""}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </div>
 
             {/* M2 預設提醒時間 */}
@@ -934,7 +1130,7 @@ export function SettingsSheet({
                 <div className="about-item">
                   <dt>隱私原則</dt>
                   <dd>
-                    免帳號、無廣告、資料存於裝置本機；僅索取網路、通知、選用粗略定位與開機重排，不存取聯絡人或精確位置。
+                    免帳號、無廣告、資料存於裝置本機；僅索取網路、通知、選用粗略定位、身體活動計步與開機重排，不存取聯絡人、精確位置或常駐背景定位。
                   </dd>
                 </div>
               </dl>

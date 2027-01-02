@@ -1,9 +1,84 @@
 // Google 日曆輕量互通模組（方案 A：RFC 5545 .ics 匯出／匯入與預填網址，零額外權限）
 
-import type { CalendarEvent, ReminderMinutes } from "../types";
+import type { CalendarEvent, RecurrenceFreq, RecurrenceRule, ReminderMinutes } from "../types";
 import { APP_NAME, LUNAR_MAX_YEAR, LUNAR_MIN_YEAR } from "./constants";
 import { generateEventId, isValidDateKey } from "./events";
 import { addDays, formatDateKey } from "./lunar";
+import { parseRecurrence, serializeRecurrence } from "./recurrence";
+
+const ICS_WEEKDAYS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"] as const;
+
+/** 將 RecurrenceRule 轉為 RFC 5545 RRULE 字串 */
+function recurrenceToRrule(rule: RecurrenceRule): string {
+  const parts: string[] = [`FREQ=${rule.freq.toUpperCase()}`];
+  if (rule.interval && rule.interval > 1) {
+    parts.push(`INTERVAL=${Math.trunc(rule.interval)}`);
+  }
+  if (rule.freq === "weekly" && rule.byWeekday && rule.byWeekday.length > 0) {
+    const byDay = rule.byWeekday
+      .filter((d) => d >= 0 && d <= 6)
+      .map((d) => ICS_WEEKDAYS[d])
+      .join(",");
+    if (byDay) parts.push(`BYDAY=${byDay}`);
+  }
+  if (rule.until && /^\d{4}-\d{2}-\d{2}$/.test(rule.until)) {
+    parts.push(`UNTIL=${rule.until.replace(/-/g, "")}T235959Z`);
+  } else if (rule.count && rule.count >= 1) {
+    parts.push(`COUNT=${Math.trunc(rule.count)}`);
+  }
+  return parts.join(";");
+}
+
+/** 將 RFC 5545 RRULE 字串解析為 RecurrenceRule（僅支援標準國曆每日／每週／每月／每年） */
+function parseRruleToRecurrence(raw: string): RecurrenceRule | null {
+  const map: Record<string, string> = {};
+  for (const seg of raw.split(";")) {
+    const idx = seg.indexOf("=");
+    if (idx <= 0) continue;
+    map[seg.slice(0, idx).trim().toUpperCase()] = seg.slice(idx + 1).trim();
+  }
+  const freqRaw = (map.FREQ ?? "").toLowerCase();
+  const allowed: readonly RecurrenceFreq[] = ["daily", "weekly", "monthly", "yearly"];
+  if (!allowed.includes(freqRaw as RecurrenceFreq)) return null;
+
+  const intervalNum = map.INTERVAL ? Number(map.INTERVAL) : 1;
+  const interval =
+    Number.isInteger(intervalNum) && intervalNum >= 1 && intervalNum <= 365 ? intervalNum : 1;
+
+  let byWeekday: number[] | undefined;
+  if (freqRaw === "weekly" && map.BYDAY) {
+    const days = map.BYDAY.split(",")
+      .map((tok) => tok.trim().toUpperCase().slice(-2))
+      .map((code) => ICS_WEEKDAYS.indexOf(code as (typeof ICS_WEEKDAYS)[number]))
+      .filter((n) => n >= 0);
+    if (days.length > 0) {
+      byWeekday = Array.from(new Set(days)).sort((a, b) => a - b);
+    }
+  }
+
+  let until: string | null = null;
+  if (map.UNTIL) {
+    const m = /^(\d{4})(\d{2})(\d{2})/.exec(map.UNTIL);
+    if (m) {
+      const candidate = `${m[1]}-${m[2]}-${m[3]}`;
+      if (isValidDateKey(candidate)) until = candidate;
+    }
+  }
+
+  let count: number | null = null;
+  if (!until && map.COUNT) {
+    const c = Number(map.COUNT);
+    if (Number.isInteger(c) && c >= 1 && c <= 999) count = c;
+  }
+
+  return {
+    freq: freqRaw as RecurrenceFreq,
+    interval,
+    ...(byWeekday ? { byWeekday } : {}),
+    until,
+    count,
+  };
+}
 
 /** 單份 .ics 檔案大小上限（10 MB） */
 export const ICS_MAX_BYTES = 10 * 1024 * 1024;
@@ -121,6 +196,11 @@ export function exportEventsToIcs(
     if (ev.done === 1) {
       lines.push("STATUS:CONFIRMED");
       lines.push("X-XIAOLIHUA-DONE:1");
+    }
+
+    const parsedRec = parseRecurrence(ev.recurrence);
+    if (parsedRec) {
+      lines.push(`RRULE:${recurrenceToRrule(parsedRec)}`);
     }
 
     if (ev.reminder_minutes !== null) {
@@ -292,6 +372,7 @@ export function parseIcsToEvents(icsText: string, byteSize?: number): IcsParseRe
   let curStatus = "";
   let curDoneFlag = false;
   let curHasRrule = false;
+  let curRecurrence: string | null = null;
   let curStart: { date: string; time: string | null; allDay: boolean } | null = null;
   let curEnd: { date: string; time: string | null; allDay: boolean } | null = null;
   let curReminder: ReminderMinutes = null;
@@ -304,6 +385,7 @@ export function parseIcsToEvents(icsText: string, byteSize?: number): IcsParseRe
     curStatus = "";
     curDoneFlag = false;
     curHasRrule = false;
+    curRecurrence = null;
     curStart = null;
     curEnd = null;
     curReminder = null;
@@ -371,7 +453,7 @@ export function parseIcsToEvents(icsText: string, byteSize?: number): IcsParseRe
             category: "other",
             note: curDesc.trim().slice(0, 2000),
             done: curDoneFlag || curStatus.toUpperCase() === "COMPLETED" ? 1 : 0,
-            recurrence: null,
+            recurrence: curRecurrence,
             created_at: nowIso,
             updated_at: nowIso,
           });
@@ -423,9 +505,14 @@ export function parseIcsToEvents(icsText: string, byteSize?: number): IcsParseRe
       case "X-XIAOLIHUA-DONE":
         curDoneFlag = val.trim() === "1" || val.trim().toLowerCase() === "true";
         break;
-      case "RRULE":
+      case "RRULE": {
         curHasRrule = true;
+        const parsedRule = parseRruleToRecurrence(val);
+        if (parsedRule) {
+          curRecurrence = serializeRecurrence(parsedRule);
+        }
         break;
+      }
       case "DTSTART":
         curStart = parseIcsDateValue(paramsPart, val);
         break;
@@ -453,7 +540,7 @@ export function parseIcsToEvents(icsText: string, byteSize?: number): IcsParseRe
     warnings.push(`已略過取消事件 ${skippedCancelled} 筆`);
   }
   if (rruleCount > 0) {
-    warnings.push(`偵測到重複行程 ${rruleCount} 筆（第一期僅匯入起始日單筆）`);
+    warnings.push(`偵測到重複行程 ${rruleCount} 筆（支援國曆每日／每週／每月／每年自動匯入）`);
   }
   if (multiDayCount > 0) {
     warnings.push(`偵測到跨日行程 ${multiDayCount} 筆（僅匯入開始日當天）`);

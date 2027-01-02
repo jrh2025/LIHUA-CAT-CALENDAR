@@ -83,11 +83,11 @@ describe("JSON 備份匯出與還原驗證", () => {
     }
   });
 
-  it("拒絕超過 10 MB 檔案與超過 10000 筆上限", () => {
+  it("拒絕超過 30 MB 檔案與超過 10000 筆上限", () => {
     const overSize = validateBackupText("{}", BACKUP_MAX_BYTES + 1, NOW_MS);
     expect(overSize.ok).toBe(false);
     if (!overSize.ok) {
-      expect(overSize.errors[0]).toContain("10 MB");
+      expect(overSize.errors[0]).toContain("30 MB");
     }
 
     const tooMany = Array.from({ length: BACKUP_MAX_EVENTS + 1 }, (_, i) => ({
@@ -194,6 +194,77 @@ describe("JSON 備份匯出與還原驗證", () => {
     expect(allHiddenRes.ok).toBe(false);
     if (!allHiddenRes.ok) {
       expect(allHiddenRes.errors.some((e) => e.includes("至少需保留一個"))).toBe(true);
+    }
+  });
+
+  it("向下相容 v1 舊版備份並支援 v2 完整欄位（鬧鐘／記事／圖片／計步）", () => {
+    const v1Raw = JSON.stringify({
+      app: BACKUP_APP_ID,
+      version: 1,
+      exported_at: new Date(NOW_MS - 60_000).toISOString(),
+      events: [SAMPLE_EVENT],
+      settings: { weather_city: "台南", font_size: "large" },
+    });
+    const v1Res = validateBackupText(v1Raw, undefined, NOW_MS);
+    expect(v1Res.ok).toBe(true);
+    if (v1Res.ok) {
+      expect(v1Res.data.version).toBe(1);
+      expect(v1Res.data.events).toHaveLength(1);
+    }
+
+    const v2Raw = JSON.stringify(
+      buildBackupPayload([SAMPLE_EVENT], DEFAULT_SETTINGS, new Date(NOW_MS - 60_000), {
+        alarms: [
+          {
+            id: "a1",
+            label: "吃藥",
+            hour: 8,
+            minute: 0,
+            days_of_week: "[0,1,2,3,4,5,6]",
+            enabled: 1,
+            snooze_minutes: 10,
+            sound_mode: "default",
+            template_type: "medicine",
+            created_at: new Date(NOW_MS - 60_000).toISOString(),
+            updated_at: new Date(NOW_MS - 60_000).toISOString(),
+          },
+        ],
+        notes: [
+          {
+            id: "n1",
+            title: "筆記",
+            content: "測試",
+            mode: "text",
+            checklist_json: "[]",
+            color: "sage",
+            pinned: 1,
+            created_at: new Date(NOW_MS - 60_000).toISOString(),
+            updated_at: new Date(NOW_MS - 60_000).toISOString(),
+          },
+        ],
+        note_attachments: [
+          {
+            id: "att1",
+            note_id: "n1",
+            mime: "image/jpeg",
+            data_url: "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+            width: 100,
+            height: 100,
+            created_at: new Date(NOW_MS - 60_000).toISOString(),
+          },
+        ],
+        daily_steps: [
+          { date: "2027-01-02", steps: 5500, goal: 6000, updated_at: new Date(NOW_MS - 60_000).toISOString() },
+        ],
+      })
+    );
+    const v2Res = validateBackupText(v2Raw, undefined, NOW_MS);
+    expect(v2Res.ok).toBe(true);
+    if (v2Res.ok) {
+      expect(v2Res.data.alarms).toHaveLength(1);
+      expect(v2Res.data.notes).toHaveLength(1);
+      expect(v2Res.data.note_attachments).toHaveLength(1);
+      expect(v2Res.data.daily_steps).toHaveLength(1);
     }
   });
 

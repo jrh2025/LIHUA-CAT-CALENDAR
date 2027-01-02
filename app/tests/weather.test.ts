@@ -2,10 +2,12 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  TW_DISTRICTS,
   WEATHER_CACHE_TTL_MS,
   WEATHER_CITIES,
   WEATHER_CITY_GROUPS,
   buildOpenMeteoUrl,
+  filterLocalLocations,
   findNearestCity,
   isCacheFresh,
   isColdWeather,
@@ -61,13 +63,20 @@ describe("台灣 22 縣市與海外熱門城市定位匹配與快取新鮮度", 
     expect(isValidWeatherCity("火星")).toBe(false);
   });
 
-  it("依經緯度匹配最近縣市或海外熱門城市", () => {
-    expect(findNearestCity(22.99, 120.21)).toBe("台南");
-    expect(findNearestCity(25.04, 121.55)).toBe("台北");
-    expect(findNearestCity(24.15, 120.67)).toBe("台中");
-    expect(findNearestCity(22.63, 120.3)).toBe("高雄");
-    expect(findNearestCity(23.99, 121.6)).toBe("花蓮");
-    expect(findNearestCity(23.57, 119.58)).toBe("澎湖");
+  it("內建台灣 368 鄉鎮市區且支援舊版縣市名與關鍵字快篩", () => {
+    expect(TW_DISTRICTS).toHaveLength(368);
+    expect(isValidWeatherCity("台南市・永康區")).toBe(true);
+    expect(isValidWeatherCity("台北市・大安區")).toBe(true);
+    expect(isValidWeatherCity("台南")).toBe(true);
+    expect(filterLocalLocations("永康").some((x) => x.name === "台南市・永康區")).toBe(true);
+  });
+
+  it("依經緯度匹配最近台灣鄉鎮市區或海外熱門城市", () => {
+    expect(findNearestCity(23.027, 120.254)).toBe("台南市・永康區");
+    expect(findNearestCity(25.027, 121.543)).toBe("台北市・大安區");
+    expect(findNearestCity(25.19, 121.463)).toBe("新北市・淡水區");
+    expect(findNearestCity(21.985, 120.764)).toBe("屏東縣・恆春鎮");
+    expect(findNearestCity(24.413, 118.313)).toBe("金門縣・金城鎮");
     expect(findNearestCity(35.68, 139.65)).toBe("東京");
     expect(findNearestCity(37.56, 126.98)).toBe("首爾");
   });

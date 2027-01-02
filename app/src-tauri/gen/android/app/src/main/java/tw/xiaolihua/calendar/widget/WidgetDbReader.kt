@@ -9,6 +9,9 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
+import tw.xiaolihua.calendar.NativeBaseEvent
+import tw.xiaolihua.calendar.NativeEventOverride
+import tw.xiaolihua.calendar.RecurrenceExpander
 
 /** 單筆小工具行程項目（M5 完整版 4×2 顯示與個別點擊用） */
 data class WidgetEventItem(
@@ -146,30 +149,88 @@ object WidgetDbReader {
                     if (cursor.moveToFirst()) cursor.getInt(0) else 0
                 }
 
-                // 查詢今天（含）以後最多 3 筆未完成行程
-                val upcoming = mutableListOf<WidgetEventItem>()
-                db.rawQuery(
-                    """
-                    SELECT id, date, start_time, all_day, title
-                    FROM events
-                    WHERE done = 0 AND date >= ?
-                    ORDER BY date ASC, all_day DESC, COALESCE(start_time, '') ASC
-                    LIMIT 3
-                    """.trimIndent(),
-                    arrayOf(todayKey)
-                ).use { cursor ->
-                    while (cursor.moveToNext()) {
-                        upcoming.add(
-                            WidgetEventItem(
-                                id = cursor.getString(0),
-                                date = cursor.getString(1),
-                                startTime = if (cursor.isNull(2)) null else cursor.getString(2),
-                                allDay = cursor.getInt(3) == 1,
-                                title = cursor.getString(4)
+                // 查詢未來 180 天內的單次與循環未完成行程（含單日覆寫展開），最多取前 3 筆
+                val rangeEndCal = Calendar.getInstance().apply {
+                    val parts = todayKey.split("-")
+                    if (parts.size == 3) {
+                        clear()
+                        set(parts[0].toInt(), parts[1].toInt() - 1, parts[2].toInt())
+                    }
+                    add(Calendar.DAY_OF_YEAR, 180)
+                }
+                val rangeEndKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(rangeEndCal.time)
+
+                val overrides = mutableMapOf<String, NativeEventOverride>()
+                if (hasTable(db, "event_overrides")) {
+                    db.rawQuery(
+                        """
+                        SELECT event_id, occurrence_date, status, title, start_time, end_time, all_day, reminder_minutes
+                        FROM event_overrides
+                        WHERE occurrence_date >= ? AND occurrence_date <= ?
+                        """.trimIndent(),
+                        arrayOf(todayKey, rangeEndKey)
+                    ).use { cursor ->
+                        while (cursor.moveToNext()) {
+                            val ov = NativeEventOverride(
+                                eventId = cursor.getString(0),
+                                occurrenceDate = cursor.getString(1),
+                                status = cursor.getString(2),
+                                title = if (cursor.isNull(3)) null else cursor.getString(3),
+                                startTime = if (cursor.isNull(4)) null else cursor.getString(4),
+                                endTime = if (cursor.isNull(5)) null else cursor.getString(5),
+                                allDay = if (cursor.isNull(6)) null else cursor.getInt(6) == 1,
+                                reminderMinutes = if (cursor.isNull(7)) null else cursor.getInt(7)
                             )
-                        )
+                            overrides[RecurrenceExpander.overrideKey(ov.eventId, ov.occurrenceDate)] = ov
+                        }
                     }
                 }
+
+                val expandedList = mutableListOf<WidgetEventItem>()
+                db.rawQuery(
+                    """
+                    SELECT id, date, start_time, all_day, title, done, recurrence
+                    FROM events
+                    WHERE (recurrence IS NULL AND done = 0 AND date >= ?)
+                       OR (recurrence IS NOT NULL AND date <= ?)
+                    ORDER BY date ASC, all_day DESC, COALESCE(start_time, '') ASC
+                    """.trimIndent(),
+                    arrayOf(todayKey, rangeEndKey)
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val base = NativeBaseEvent(
+                            id = cursor.getString(0),
+                            date = cursor.getString(1),
+                            startTime = if (cursor.isNull(2)) null else cursor.getString(2),
+                            allDay = cursor.getInt(3) == 1,
+                            title = cursor.getString(4),
+                            done = cursor.getInt(5) == 1,
+                            reminderMinutes = null,
+                            recurrenceJson = if (cursor.isNull(6)) null else cursor.getString(6)
+                        )
+                        val occs = RecurrenceExpander.expand(base, todayKey, rangeEndKey, overrides)
+                        for (occ in occs) {
+                            if (!occ.done) {
+                                expandedList.add(
+                                    WidgetEventItem(
+                                        id = if (base.recurrenceJson != null) "${occ.id}@${occ.date}" else occ.id,
+                                        date = occ.date,
+                                        startTime = occ.startTime,
+                                        allDay = occ.allDay,
+                                        title = occ.title
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+                val upcoming = expandedList
+                    .sortedWith(
+                        compareBy<WidgetEventItem> { it.date }
+                            .thenByDescending { it.allDay }
+                            .thenBy { it.startTime ?: "" }
+                    )
+                    .take(3)
 
                 val firstUpcoming = upcoming.firstOrNull()
                 // 若未來無未完成行程，診斷欄位 fallback 查最近更新的一筆紀錄以利驗證讀寫通路
@@ -316,10 +377,15 @@ object WidgetDbReader {
         }
     }
 
-    /** 格式化小工具精簡天氣標籤（例：「台南 24°」） */
+    /** 格式化小工具精簡天氣標籤（例：「台南 24°」或「永康區 24°」） */
     fun formatWeatherChip(weather: WidgetWeatherSummary?): String? {
         if (weather == null) return null
-        return "${weather.city} ${weather.temp.roundToInt()}°"
+        val shortName = if (weather.city.contains("・")) {
+            weather.city.substringAfter("・").trim().ifEmpty { weather.city }
+        } else {
+            weather.city
+        }
+        return "$shortName ${weather.temp.roundToInt()}°"
     }
 
     /** 格式化單列行程的時間前綴（例：「今天 09:30」、「明天 全天」、「1/5 14:00」） */

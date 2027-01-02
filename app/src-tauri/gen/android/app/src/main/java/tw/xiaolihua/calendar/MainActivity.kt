@@ -29,7 +29,10 @@ import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import java.io.File
+import tw.xiaolihua.calendar.alarm.AlarmScheduler
 import tw.xiaolihua.calendar.reminder.ReminderScheduler
+import tw.xiaolihua.calendar.steps.StepCounterManager
+import tw.xiaolihua.calendar.steps.StepSnapshotWorker
 import tw.xiaolihua.calendar.widget.LihuaLargeWidgetProvider
 import tw.xiaolihua.calendar.widget.LihuaSmallWidgetProvider
 import tw.xiaolihua.calendar.widget.LihuaWidgetProvider
@@ -103,6 +106,84 @@ private class XiaolihuaJsBridge(
     fun rescheduleReminders(): String {
         val res = ReminderScheduler.rescheduleAll(appContext)
         return ReminderScheduler.rescheduleResultToJson(res)
+    }
+
+    /** 重排全部啟用中的鬧鐘 */
+    @JavascriptInterface
+    fun rescheduleAlarms(): String {
+        val count = AlarmScheduler.rescheduleAll(appContext)
+        return "{\"scheduledCount\":$count}"
+    }
+
+    /** 預約背景倒數計時器到期通知 */
+    @JavascriptInterface
+    fun scheduleTimer(endEpochMs: Long, label: String): Boolean {
+        return AlarmScheduler.scheduleTimer(appContext, endEpochMs, label)
+    }
+
+    /** 取消背景倒數計時器到期通知 */
+    @JavascriptInterface
+    fun cancelTimer(): Boolean {
+        return AlarmScheduler.cancelTimer(appContext)
+    }
+
+    /** 查詢硬體計步感測器與身體活動權限狀態 */
+    @JavascriptInterface
+    fun getStepCounterStatus(): String {
+        return StepCounterManager.getStatusJson(appContext)
+    }
+
+    /** 請求身體活動權限（ACTIVITY_RECOGNITION，Android 10+） */
+    @JavascriptInterface
+    fun requestActivityPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            StepSnapshotWorker.ensureScheduled(appContext)
+            return true
+        }
+        if (StepCounterManager.isPermissionGranted(appContext)) {
+            StepSnapshotWorker.ensureScheduled(appContext)
+            return true
+        }
+        activity.runOnUiThread {
+            activity.requestPermissions(arrayOf(Manifest.permission.ACTIVITY_RECOGNITION)) { granted ->
+                if (granted == true) {
+                    StepSnapshotWorker.ensureScheduled(appContext)
+                    StepCounterManager.triggerQuickRead(appContext) {
+                        activity.notifyStepsUpdated()
+                    }
+                }
+                activity.notifyPermissionChanged()
+            }
+        }
+        return false
+    }
+
+    /** 同步並回傳近 60 天步數歷史 JSON（同時觸發一次前景快速更新） */
+    @JavascriptInterface
+    fun syncStepsNow(): String {
+        StepCounterManager.triggerQuickRead(appContext) {
+            activity.notifyStepsUpdated()
+        }
+        return StepCounterManager.buildSyncPayloadJson(appContext)
+    }
+
+    /** 取回並清空由通知點擊啟動時帶入的目標分頁 */
+    @JavascriptInterface
+    fun consumeLaunchTab(): String {
+        return activity.consumePendingLaunchTab()
+    }
+
+    /** 取得已觸發之單次鬧鐘 ID JSON 陣列，供前端將 SQLite enabled 更新為 0 */
+    @JavascriptInterface
+    fun getFiredOneShotAlarmIds(): String {
+        return AlarmScheduler.consumeFiredOneShotIdsJson(appContext)
+    }
+
+    /** 清除已同步完成的單次鬧鐘觸發紀錄 */
+    @JavascriptInterface
+    fun clearFiredOneShotAlarmIds(): Boolean {
+        AlarmScheduler.clearFiredOneShotIds(appContext)
+        return true
     }
 
     /** 查詢目前通知權限與精確鬧鐘狀態 */
@@ -268,6 +349,7 @@ private class XiaolihuaJsBridge(
 class MainActivity : TauriActivity() {
     private var hostWebView: WebView? = null
     private var pendingLaunchDate: String = ""
+    private var pendingLaunchTab: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // 淺色系統列樣式（暖米色背景上時間與狀態圖示保持清晰深色）
@@ -294,16 +376,33 @@ class MainActivity : TauriActivity() {
 
         ReminderScheduler.ensureNotificationChannel(applicationContext)
         ReminderScheduler.rescheduleAll(applicationContext)
+        AlarmScheduler.ensureAlarmChannels(applicationContext)
+        AlarmScheduler.rescheduleAll(applicationContext)
         WidgetMidnightScheduler.scheduleNext(applicationContext)
-        captureLaunchDate(intent)
+        StepSnapshotWorker.ensureScheduled(applicationContext)
+        captureLaunchExtras(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (StepCounterManager.isSensorSupported(applicationContext) &&
+            StepCounterManager.isPermissionGranted(applicationContext)
+        ) {
+            StepCounterManager.triggerQuickRead(applicationContext) {
+                notifyStepsUpdated()
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val date = captureLaunchDate(intent)
+        val date = captureLaunchExtras(intent)
         if (date.isNotEmpty()) {
             dispatchNavigateDate(date)
+        }
+        if (pendingLaunchTab.isNotEmpty()) {
+            dispatchNavigateTab(pendingLaunchTab)
         }
     }
 
@@ -431,10 +530,14 @@ class MainActivity : TauriActivity() {
         }
     }
 
-    private fun captureLaunchDate(intent: Intent?): String {
+    private fun captureLaunchExtras(intent: Intent?): String {
         val date = intent?.getStringExtra(ReminderScheduler.EXTRA_LAUNCH_DATE)?.trim().orEmpty()
         if (date.isNotEmpty()) {
             pendingLaunchDate = date
+        }
+        val tab = intent?.getStringExtra(AlarmScheduler.EXTRA_LAUNCH_TAB)?.trim().orEmpty()
+        if (tab.isNotEmpty()) {
+            pendingLaunchTab = tab
         }
         return date
     }
@@ -443,6 +546,22 @@ class MainActivity : TauriActivity() {
         val value = pendingLaunchDate
         pendingLaunchDate = ""
         return value
+    }
+
+    fun consumePendingLaunchTab(): String {
+        val value = pendingLaunchTab
+        pendingLaunchTab = ""
+        return value
+    }
+
+    fun notifyStepsUpdated() {
+        val json = StepCounterManager.buildSyncPayloadJson(applicationContext)
+        hostWebView?.post {
+            hostWebView?.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('lihua:steps-updated', { detail: $json }));",
+                null
+            )
+        }
     }
 
     fun notifyPermissionChanged() {
@@ -459,6 +578,16 @@ class MainActivity : TauriActivity() {
         hostWebView?.post {
             hostWebView?.evaluateJavascript(
                 "window.dispatchEvent(new CustomEvent('lihua:navigate-date', { detail: '$safe' }));",
+                null
+            )
+        }
+    }
+
+    private fun dispatchNavigateTab(tabId: String) {
+        val safe = tabId.replace("'", "")
+        hostWebView?.post {
+            hostWebView?.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('lihua:navigate-tab', { detail: '$safe' }));",
                 null
             )
         }

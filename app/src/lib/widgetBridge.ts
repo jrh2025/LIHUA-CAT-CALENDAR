@@ -73,18 +73,45 @@ export interface PinWidgetResult {
   supported: boolean;
 }
 
+/** 原生 Android 計步器感測器與權限狀態 */
+export interface StepCounterStatusResult {
+  available: boolean;
+  sensorSupported: boolean;
+  permissionGranted: boolean;
+  todaySteps: number;
+}
+
+/** 原生 Android 步數同步回傳資料（近 60 天每日步數 map） */
+export interface StepSyncResult {
+  available: boolean;
+  ok: boolean;
+  todayKey: string;
+  todaySteps: number;
+  history: Record<string, number>;
+  error: string | null;
+}
+
 interface XiaolihuaNativeInterface {
   refreshWidgets?: () => string;
   inspectSqliteForWidget?: () => string;
   getWidgetSummary?: () => string;
   requestPinWidget?: (size: string) => string;
   rescheduleReminders?: () => string;
+  rescheduleAlarms?: () => string;
+  getFiredOneShotAlarmIds?: () => string;
+  clearFiredOneShotAlarmIds?: () => boolean;
+  scheduleTimer?: (endEpochMs: number, label: string) => boolean;
+  cancelTimer?: () => boolean;
+  getStepCounterStatus?: () => string;
+  requestActivityPermission?: () => boolean;
+  syncStepsNow?: () => string;
   getNotificationStatus?: () => string;
   requestNotificationPermission?: () => boolean;
   requestCoarseLocation?: () => boolean;
   openNotificationSettings?: () => boolean;
   openExactAlarmSettings?: () => boolean;
   consumeLaunchDate?: () => string;
+  consumeLaunchTab?: () => string;
   exportAndShareFile?: (filename: string, mimeType: string, content: string) => string;
   addEventToDeviceCalendar?: (
     title: string,
@@ -301,6 +328,138 @@ export function consumeAndroidLaunchDate(): string | null {
   if (typeof fn !== "function") return null;
   const val = fn.call(window.XiaolihuaNative);
   return val && val.trim() ? val.trim() : null;
+}
+
+/** 取出由通知點擊啟動 App 時攜帶的目標分頁（calendar/clock/notes/steps） */
+export function consumeAndroidLaunchTab(): string | null {
+  const fn = window.XiaolihuaNative?.consumeLaunchTab;
+  if (typeof fn !== "function") return null;
+  const val = fn.call(window.XiaolihuaNative);
+  return val && val.trim() ? val.trim() : null;
+}
+
+/** 觸發原生 AlarmManager 重排全部啟用中的鬧鐘 */
+export function rescheduleAndroidAlarms(): boolean {
+  const fn = window.XiaolihuaNative?.rescheduleAlarms;
+  if (typeof fn !== "function") return false;
+  try {
+    fn.call(window.XiaolihuaNative);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 讀取已觸發的單次鬧鐘 ID 陣列（同步寫回 SQLite enabled=0 後需再呼叫 clearAndroidFiredOneShotAlarmIds） */
+export function getAndroidFiredOneShotAlarmIds(): string[] {
+  const fn = window.XiaolihuaNative?.getFiredOneShotAlarmIds;
+  if (typeof fn !== "function") return [];
+  try {
+    const parsed = JSON.parse(fn.call(window.XiaolihuaNative)) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** 清除已同步完成的單次鬧鐘觸發紀錄 */
+export function clearAndroidFiredOneShotAlarmIds(): boolean {
+  const fn = window.XiaolihuaNative?.clearFiredOneShotAlarmIds;
+  if (typeof fn !== "function") return false;
+  try {
+    return Boolean(fn.call(window.XiaolihuaNative));
+  } catch {
+    return false;
+  }
+}
+
+/** 預約原生倒數計時器到期通知 */
+export function scheduleAndroidTimer(endEpochMs: number, label: string): boolean {
+  const fn = window.XiaolihuaNative?.scheduleTimer;
+  if (typeof fn !== "function") return false;
+  try {
+    return Boolean(fn.call(window.XiaolihuaNative, endEpochMs, label));
+  } catch {
+    return false;
+  }
+}
+
+/** 取消原生倒數計時器到期通知 */
+export function cancelAndroidTimer(): boolean {
+  const fn = window.XiaolihuaNative?.cancelTimer;
+  if (typeof fn !== "function") return false;
+  try {
+    return Boolean(fn.call(window.XiaolihuaNative));
+  } catch {
+    return false;
+  }
+}
+
+/** 查詢 Android 硬體計步感測器與權限狀態 */
+export function getAndroidStepCounterStatus(): StepCounterStatusResult {
+  const fn = window.XiaolihuaNative?.getStepCounterStatus;
+  if (typeof fn !== "function") {
+    return {
+      available: false,
+      sensorSupported: false,
+      permissionGranted: false,
+      todaySteps: 0,
+    };
+  }
+  try {
+    const parsed = JSON.parse(fn.call(window.XiaolihuaNative)) as Partial<StepCounterStatusResult>;
+    return {
+      available: true,
+      sensorSupported: Boolean(parsed.sensorSupported),
+      permissionGranted: Boolean(parsed.permissionGranted),
+      todaySteps: typeof parsed.todaySteps === "number" ? parsed.todaySteps : 0,
+    };
+  } catch {
+    return {
+      available: true,
+      sensorSupported: false,
+      permissionGranted: false,
+      todaySteps: 0,
+    };
+  }
+}
+
+/** 請求 Android 10+ 身體活動權限（ACTIVITY_RECOGNITION） */
+export function requestAndroidActivityPermission(): boolean {
+  const fn = window.XiaolihuaNative?.requestActivityPermission;
+  if (typeof fn !== "function") return false;
+  return Boolean(fn.call(window.XiaolihuaNative));
+}
+
+/** 立即觸發原生計步快照並取回近 60 天步數歷史 map */
+export function syncAndroidStepsNow(): StepSyncResult {
+  const fn = window.XiaolihuaNative?.syncStepsNow;
+  if (typeof fn !== "function") {
+    return { available: false, ok: false, todayKey: "", todaySteps: 0, history: {}, error: null };
+  }
+  try {
+    const parsed = JSON.parse(fn.call(window.XiaolihuaNative)) as Partial<StepSyncResult>;
+    return {
+      available: true,
+      ok: Boolean(parsed.ok),
+      todayKey: typeof parsed.todayKey === "string" ? parsed.todayKey : "",
+      todaySteps: typeof parsed.todaySteps === "number" ? parsed.todaySteps : 0,
+      history:
+        parsed.history && typeof parsed.history === "object"
+          ? (parsed.history as Record<string, number>)
+          : {},
+      error: parsed.error ?? null,
+    };
+  } catch (err) {
+    return {
+      available: true,
+      ok: false,
+      todayKey: "",
+      todaySteps: 0,
+      history: {},
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
 }
 
 /** 透過 Android FileProvider 匯出檔案至私有 backups/ 並喚起系統分享（零額外權限） */

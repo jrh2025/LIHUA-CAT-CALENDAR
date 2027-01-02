@@ -42,7 +42,7 @@ export const WeatherCard = forwardRef<HTMLElement, WeatherCardProps>(function We
                   type="button"
                   className="wx-loc-btn"
                   disabled={locating}
-                  aria-label="定位目前所在縣市"
+                  aria-label="定位目前所在鄉鎮市區"
                   onClick={onLocate}
                 >
                   {locating ? "定位中…" : "定位"}
@@ -119,7 +119,7 @@ export const WeatherCard = forwardRef<HTMLElement, WeatherCardProps>(function We
 
       <div className="wx-note">
         {weather ? `更新於 ${formatUpdatedTime(weather.fetchedAt)}・` : ""}
-        資料來源 Open-Meteo・想切換其他縣市或海外城市請至「設定」調整
+        資料來源 Open-Meteo・想切換鄉鎮市區或搜尋全球城鎮請至「設定」
       </div>
     </section>
   );

@@ -1,7 +1,8 @@
 // 行程分類、提醒時間計算與表單驗證邏輯（M2）
 
-import type { CalendarEvent, EventCategory, ReminderMinutes } from "../types";
+import type { CalendarEvent, EventCategory, RecurrenceRule, ReminderMinutes } from "../types";
 import { LUNAR_MAX_YEAR, LUNAR_MIN_YEAR } from "./constants";
+import { validateRecurrenceRule } from "./recurrence";
 
 /** 行程分類顯示資訊（顏色均確保與淺色背景具備良好辨識度） */
 export interface CategoryMeta {
@@ -57,6 +58,8 @@ export interface EventFormInput {
   reminder_minutes: ReminderMinutes;
   category: EventCategory;
   note: string;
+  /** 國曆循環規則（null 代表單次行程） */
+  recurrence?: RecurrenceRule | null;
 }
 
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -108,6 +111,11 @@ export function validateEventInput(input: EventFormInput): string | null {
     if (!allowed.includes(input.reminder_minutes)) {
       return "提醒時間設定不正確";
     }
+  }
+
+  if (input.recurrence) {
+    const recErr = validateRecurrenceRule(input.recurrence, input.date);
+    if (recErr) return recErr;
   }
 
   return null;
