@@ -5,7 +5,7 @@
     android:initialLayout="@layout/widget_lihua_notes"
     android:minWidth="250dp"
     android:minHeight="110dp"
-    android:previewImage="@drawable/widget_preview_4x2"
+    android:previewImage="@drawable/widget_preview_notes"
     android:previewLayout="@layout/widget_lihua_notes"
     android:resizeMode="horizontal|vertical"
     android:targetCellWidth="4"
