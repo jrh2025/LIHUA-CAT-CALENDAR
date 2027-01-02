@@ -1980,8 +1980,8 @@ button:focus-visible {
 
 .about-item {
   display: grid;
-  grid-template-columns: 74px minmax(0, 1fr);
-  gap: 8px;
+  grid-template-columns: minmax(74px, max-content) minmax(0, 1fr);
+  gap: 10px;
   font-size: 12.5px;
   line-height: 1.48;
 }
@@ -1996,6 +1996,14 @@ button:focus-visible {
   margin: 0;
   color: var(--ink);
   overflow-wrap: break-word;
+}
+
+.about-link {
+  color: var(--teal);
+  text-decoration: underline;
+  word-break: break-all;
+  display: inline-block;
+  margin-top: 2px;
 }
 
 .pwa-downgrade-card {

@@ -52,6 +52,7 @@ import {
   inspectAndroidWidgetSqlite,
   openAndroidExactAlarmSettings,
   openAndroidNotificationSettings,
+  openExternalAndroidUrl,
   replaceAndroidStepsHistory,
   requestAndroidNotificationPermission,
   requestPinAndroidWidget,
@@ -88,6 +89,8 @@ interface SettingsSheetProps {
 }
 
 const FONT_KEYS: readonly FontSizeKey[] = ["standard", "large", "xlarge"];
+const CAT_PARTNER_NAME = "小狸花貓 Tabby";
+const CAT_PARTNER_URL = "https://www.facebook.com/share/1FGfMrHHH8/";
 
 interface ToggleRowProps {
   id: string;
@@ -1154,7 +1157,22 @@ export function SettingsSheet({
               <dl className="about-list">
                 <div className="about-item">
                   <dt>角色合作</dt>
-                  <dd>小狸花貓原創角色合作企劃（簡門 × 簡簡瑞華）</dd>
+                  <dd>
+                    <div>{CAT_PARTNER_NAME}</div>
+                    <a
+                      href={CAT_PARTNER_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="about-link"
+                      onClick={(e) => {
+                        if (isNative && openExternalAndroidUrl(CAT_PARTNER_URL)) {
+                          e.preventDefault();
+                        }
+                      }}
+                    >
+                      {CAT_PARTNER_URL}
+                    </a>
+                  </dd>
                 </div>
                 <div className="about-item">
                   <dt>農曆與宜忌</dt>

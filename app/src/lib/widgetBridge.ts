@@ -115,6 +115,7 @@ interface XiaolihuaNativeInterface {
   requestCoarseLocation?: () => boolean;
   openNotificationSettings?: () => boolean;
   openExactAlarmSettings?: () => boolean;
+  openExternalUrl?: (url: string) => boolean;
   consumeLaunchDate?: () => string;
   consumeLaunchTab?: () => string;
   exportAndShareFile?: (filename: string, mimeType: string, content: string) => string;
@@ -328,6 +329,17 @@ export function openAndroidExactAlarmSettings(): boolean {
   const fn = window.XiaolihuaNative?.openExactAlarmSettings;
   if (typeof fn !== "function") return false;
   return Boolean(fn.call(window.XiaolihuaNative));
+}
+
+/** 使用系統外部瀏覽器或對應 App 開啟安全的 https 網址 */
+export function openExternalAndroidUrl(url: string): boolean {
+  const fn = window.XiaolihuaNative?.openExternalUrl;
+  if (typeof fn !== "function") return false;
+  try {
+    return Boolean(fn.call(window.XiaolihuaNative, url));
+  } catch {
+    return false;
+  }
 }
 
 /** 取出由通知點擊啟動 App 時攜帶的目標日期（YYYY-MM-DD） */

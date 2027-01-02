@@ -280,6 +280,22 @@ private class XiaolihuaJsBridge(
         }
     }
 
+    /** 使用系統外部瀏覽器或對應 App 開啟安全的 https 網址 */
+    @JavascriptInterface
+    fun openExternalUrl(url: String): Boolean {
+        val trimmed = url.trim()
+        if (!trimmed.startsWith("https://")) return false
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(trimmed)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            appContext.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     /** 取回並清空由通知點擊啟動時帶入的目標日期 */
     @JavascriptInterface
     fun consumeLaunchDate(): String {
