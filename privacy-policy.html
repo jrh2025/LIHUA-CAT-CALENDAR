@@ -124,7 +124,7 @@
         <span class="badge">免帳號・無廣告・離線優先</span>
         <h1>《小狸花陪你過日子》隱私權政策</h1>
         <p class="meta">
-          最後更新日期：2026 年 12 月 29 日｜套件名稱：<code>tw.xiaolihua.calendar</code><br />
+          最後更新日期：2027 年 1 月 2 日｜套件名稱：<code>tw.xiaolihua.calendar</code><br />
           開發與合作單位：簡門 × 簡簡瑞華（小狸花貓原創角色合作企劃）
         </p>
       </header>
@@ -135,7 +135,7 @@
 
       <h2>一、我們處理哪些資料？</h2>
       <p>
-        您建立的行程、分類、完成紀錄、備註與介面設定，全部僅儲存於您裝置上的 SQLite 本機資料庫。本應用程式不提供帳號註冊或雲端伺服器同步。
+        您建立的行程、循環規則、鬧鐘、吃藥提醒、記事本、圖片附件、計步紀錄、分類與介面設定，全部僅儲存於您裝置上的 SQLite 本機資料庫。本應用程式不提供帳號註冊或雲端伺服器同步。
       </p>
 
       <h2>二、最小必要系統權限</h2>
@@ -151,41 +151,46 @@
           <tbody>
             <tr>
               <td><code>INTERNET</code></td>
-              <td>僅用於透過 HTTPS 連線 Open-Meteo 取得五個預設城市的公開天氣預報。</td>
+              <td>僅用於透過 HTTPS 連線 Open-Meteo 取得天氣預報與選用之全球城鎮搜尋。</td>
               <td>安裝即有</td>
             </tr>
             <tr>
               <td><code>POST_NOTIFICATIONS</code></td>
-              <td>顯示您自行設定的本機行程提醒通知。</td>
-              <td>Android 13+ 首次設定提醒時請求</td>
+              <td>顯示您自行設定的行程提醒、鬧鐘、吃藥提醒與倒數計時通知。</td>
+              <td>Android 13+ 首次設定提醒或鬧鐘時請求</td>
             </tr>
             <tr>
               <td><code>SCHEDULE_EXACT_ALARM</code></td>
-              <td>於指定時刻準時觸發行程提醒，並於每日 00:05 跨午夜刷新桌面小工具；若關閉則降級為非精確排程。</td>
+              <td>於指定時刻準時觸發行程提醒、鬧鐘與倒數計時，並於每日 00:05 跨午夜刷新桌面小工具；若關閉則降級為非精確排程。</td>
               <td>Android 12+ 使用者可於系統設定管理</td>
             </tr>
             <tr>
               <td><code>RECEIVE_BOOT_COMPLETED</code></td>
-              <td>裝置重開機或更新後自動重排未來 30 天提醒與小工具。</td>
+              <td>裝置重開機或更新後自動重排未來 30 天提醒、鬧鐘、小工具與計步快照。</td>
               <td>安裝即有</td>
             </tr>
             <tr>
               <td><code>ACCESS_COARSE_LOCATION</code>（選用）</td>
-              <td>僅於裝置端比對台南／台北／台中／高雄／花蓮五城市最近者，<strong>不索取精確 GPS、不儲存或上傳位置歷史</strong>。</td>
-              <td>僅點選「定位」按鈕時請求；拒絕維持台南</td>
+              <td>僅於裝置端比對台灣 368 鄉鎮市區或海外熱門城市最近者，<strong>不索取精確 GPS、不儲存或上傳位置歷史</strong>。</td>
+              <td>僅點選「定位」按鈕時請求</td>
+            </tr>
+            <tr>
+              <td><code>ACTIVITY_RECOGNITION</code>（選用）</td>
+              <td>僅用於讀取裝置低功耗硬體計步晶片計算每日步數，<strong>無常駐通知列、不開啟背景追蹤服務，步數僅存本機絕不上傳</strong>。</td>
+              <td>僅主動啟用計步器時請求</td>
             </tr>
           </tbody>
         </table>
       </div>
       <p>
-        本應用程式<strong>絕不會</strong>要求聯絡人、簡訊、相機、麥克風、精確位置（<code>ACCESS_FINE_LOCATION</code>）或外部儲存空間讀寫權限。
+        本應用程式<strong>絕不會</strong>要求聯絡人、簡訊、相機、麥克風、精確位置（<code>ACCESS_FINE_LOCATION</code>）、背景位置、<code>USE_FULL_SCREEN_INTENT</code>、<code>FOREGROUND_SERVICE_HEALTH</code> 或外部儲存空間讀寫權限。記事本圖片附件走系統相簿選取器，不要求媒體庫權限。
       </p>
 
-      <h2>三、第三方服務：Open-Meteo 天氣 API</h2>
+      <h2>三、第三方服務：Open-Meteo 天氣與搜尋 API</h2>
       <p>
         本應用程式唯一主動對外連線的服務為
         <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>
-        （<code>https://api.open-meteo.com</code>，Release 版強制 HTTPS）。連線時僅傳送您所選預設城市之代表座標，不含任何身分識別資訊，並於本機快取以支援離線檢視。
+        （<code>https://api.open-meteo.com</code> 與選用之 <code>https://geocoding-api.open-meteo.com</code>，Release 版強制 HTTPS）。連線時僅傳送您所選台灣鄉鎮市區、海外熱門城市或手動搜尋城鎮之代表座標，不含任何身分識別資訊，並於本機快取以支援離線檢視。
       </p>
 
       <h2>四、資料備份與 Google 日曆互通</h2>
@@ -224,7 +229,7 @@
         <li>電子郵件聯絡窗口：<a href="mailto:jrh2005@gmail.com">jrh2005@gmail.com</a></li>
       </ul>
 
-      <footer>© 2026 小狸花陪你過日子（簡門 × 簡簡瑞華）</footer>
+      <footer>© 2027 小狸花陪你過日子（簡門 × 簡簡瑞華）</footer>
     </main>
   </body>
 </html>
