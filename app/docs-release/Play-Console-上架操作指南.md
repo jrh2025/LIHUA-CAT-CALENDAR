@@ -1,6 +1,6 @@
 # 《小狸花陪你過日子》Google Play Console 上架操作指南
 
-本指南整理您本次 **`v0.6.0`（`versionCode 6000`）** 已備妥的所有送審檔案與操作步驟，照著依序上傳填寫即可送出封閉測試／審查。
+本指南整理您本次 **`v0.8.0`（`versionCode 8000`）** 已備妥的所有送審檔案與操作步驟，照著依序上傳填寫即可送出封閉測試／審查。
 
 ---
 
@@ -12,8 +12,8 @@
 - `app/src-tauri/gen/android/keystore.properties`（含明文私鑰密碼）
 
 ### 2. 🟠 請勿上傳 GitHub（勿進 Git）｜正式簽章送審套件
-- **Play Console 上傳檔（AAB）**：`play-release-artifacts/xiaolihua-calendar-v0.6.0-release-signed.aab`（10.22 MB）
-- **實機安裝測試檔（Signed Release APK）**：`play-release-artifacts/xiaolihua-calendar-v0.6.0-release-signed.apk`（18.82 MB）
+- **Play Console 上傳檔（AAB）**：`play-release-artifacts/xiaolihua-calendar-v0.8.0-release-signed.aab`（18.09 MB，雙架構 `arm64-v8a` + `armeabi-v7a`）
+- **實機安裝測試檔（Signed Release APK）**：`play-release-artifacts/xiaolihua-calendar-v0.8.0-release-signed.apk`（32.86 MB，雙架構 `arm64-v8a` + `armeabi-v7a`）
 
 ### 3. 🟢 可公開同步 GitHub｜商店視覺資產（`app/docs-release/`）
 - **應用程式圖示（512×512 PNG）**：`app/docs-release/play-store-icon-512.png`
@@ -68,8 +68,8 @@
 
 ### 步驟 4｜建立封閉測試版本並上傳 `.aab`
 1. 左側選單「測試」→「封閉測試」→ 管理「Alpha」或建立新測試群組。
-2. 上傳 `play-release-artifacts/xiaolihua-calendar-v0.6.0-release-signed.aab`。
-3. 版本名稱填 `0.6.0`，版本資訊貼上 `Google-Play-商店文案.md` 第四節（314／500 字）。
+2. 上傳 `play-release-artifacts/xiaolihua-calendar-v0.8.0-release-signed.aab`。
+3. 版本名稱填 `0.8.0`，版本資訊貼上 `Google-Play-商店文案.md` 第四節（416／500 字）。
 4. 若為 2023-11-13 後建立之個人帳號，加入至少 **12 名測試者** 並維持安裝測試 **連續 14 天** 後，即可申請正式版發布權限。
 
 ---
@@ -79,6 +79,6 @@
 1. **私鑰離線備份**：立即將 `play-signing/` 與 `app/src-tauri/gen/android/keystore.properties` 複製到離線隨身碟與密碼管理器；**切勿遺失或上傳 GitHub**。
 2. **日後版本更新**：
    - 同步遞增 `app/package.json`、`app/src-tauri/tauri.conf.json`、`app/src-tauri/Cargo.toml`、`app/src/lib/constants.ts` 的版本號。
-   - **務必遞增 `versionCode`**（`tauri.conf.json` 的 `bundle.android.versionCode` 或 `tauri.properties`，目前為 `6000`，下次更新可用 `6001` 或 `7000`）。
-   - 重新執行 `npx tauri android build --apk --aab --target aarch64`，會自動使用同把 `xiaolihua-upload-key.jks` 簽章。
-3. **實機複檢**：送審前建議安裝 `xiaolihua-calendar-v0.6.0-release-signed.apk` 實測桌面圖示、2×2／4×2 小工具、跨午夜 00:05 更新與五情境鬧鐘提醒。
+   - **務必遞增 `versionCode`**（`tauri.conf.json` 的 `bundle.android.versionCode` 或 `tauri.properties`，目前為 `8000`，下次更新可用 `8001` 或 `9000`）。
+   - 重新執行 `npx tauri android build --apk --aab --target aarch64 armv7`，會自動使用同把 `xiaolihua-upload-key.jks` 簽章。
+3. **實機複檢**：送審前建議安裝 `xiaolihua-calendar-v0.8.0-release-signed.apk` 實測桌面圖示、6 款桌面小工具（2×2／4×2／5×3 大字日曆＋時間／記事／計步專屬縮圖）、跨午夜 00:05 更新、鬧鐘吃藥提醒與省電計步器。
