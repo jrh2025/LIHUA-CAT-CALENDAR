@@ -298,7 +298,16 @@ export function ClockTab({
     setEditingAlarm(null);
   };
 
+  const hasMedicineAlarmAt = (hour: number, minute: number) =>
+    alarms.some(
+      (a) => a.template_type === "medicine" && a.hour === hour && a.minute === minute
+    );
+
   const handleQuickAddMedicine = async (tpl: MedicineTemplate) => {
+    if (hasMedicineAlarmAt(tpl.hour, tpl.minute)) {
+      onShowToast(`已有 ${formatAlarmTime(tpl.hour, tpl.minute)} 的吃藥提醒囉`);
+      return;
+    }
     ensureNotifPermission();
     await onCreateAlarm({
       label: tpl.label,
@@ -315,8 +324,15 @@ export function ClockTab({
   };
 
   const handleQuickAddThreeMeals = async () => {
+    const missing = MEDICINE_THREE_MEAL_BUNDLE.filter(
+      (tpl) => !hasMedicineAlarmAt(tpl.hour, tpl.minute)
+    );
+    if (missing.length === 0) {
+      onShowToast("三餐飯後吃藥提醒都已經加入過囉");
+      return;
+    }
     ensureNotifPermission();
-    for (const tpl of MEDICINE_THREE_MEAL_BUNDLE) {
+    for (const tpl of missing) {
       await onCreateAlarm({
         label: tpl.label,
         hour: tpl.hour,
@@ -329,7 +345,11 @@ export function ClockTab({
       });
     }
     rescheduleAndroidAlarms();
-    onShowToast("已一次加入早、中、晚三餐飯後吃藥鬧鐘！");
+    onShowToast(
+      missing.length === MEDICINE_THREE_MEAL_BUNDLE.length
+        ? "已一次加入早、中、晚三餐飯後吃藥鬧鐘！"
+        : `已補齊 ${missing.length} 筆缺少的飯後吃藥鬧鐘！`
+    );
   };
 
   const handleToggleDay = (dow: number) => {

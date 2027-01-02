@@ -167,6 +167,12 @@ private class XiaolihuaJsBridge(
         return StepCounterManager.buildSyncPayloadJson(appContext)
     }
 
+    /** 以備份還原的計步歷史覆寫原生 SharedPreferences 快取（避免重開 App 蓋掉還原資料） */
+    @JavascriptInterface
+    fun replaceStepsHistoryFromBackup(historyJson: String): Boolean {
+        return StepCounterManager.replaceHistoryFromBackupJson(appContext, historyJson)
+    }
+
     /** 取回並清空由通知點擊啟動時帶入的目標分頁 */
     @JavascriptInterface
     fun consumeLaunchTab(): String {

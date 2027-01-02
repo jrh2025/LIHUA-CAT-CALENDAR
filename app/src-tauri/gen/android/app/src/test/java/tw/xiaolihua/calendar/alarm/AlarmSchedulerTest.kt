@@ -75,4 +75,12 @@ class AlarmSchedulerTest {
             )
         )
     }
+
+    @Test
+    fun resolveChannelIdMatchesSoundMode() {
+        assertEquals(AlarmScheduler.CHANNEL_ID_MEOW, AlarmScheduler.resolveChannelId("meow"))
+        assertEquals(AlarmScheduler.CHANNEL_ID_VIBRATE, AlarmScheduler.resolveChannelId("vibrate"))
+        assertEquals(AlarmScheduler.CHANNEL_ID, AlarmScheduler.resolveChannelId("default"))
+        assertEquals(AlarmScheduler.CHANNEL_ID, AlarmScheduler.resolveChannelId("unknown"))
+    }
 }

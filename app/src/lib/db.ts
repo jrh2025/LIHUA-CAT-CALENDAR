@@ -1407,27 +1407,40 @@ export async function getAllDailySteps(): Promise<DailyStepRecord[]> {
   return [...all].sort((a, b) => a.date.localeCompare(b.date));
 }
 
-/** 寫入或更新單日計步紀錄 */
+/** 寫入或更新單日計步紀錄（preserveExistingGoal=true 時保留歷史日期既有目標，避免調整今日目標回溯改判過去達標） */
 export async function upsertDailySteps(
   dateKey: string,
   steps: number,
-  goal: number
+  goal: number,
+  options?: { preserveExistingGoal?: boolean }
 ): Promise<void> {
   await initDatabase();
   const safeSteps = Math.max(0, Math.trunc(steps));
   const safeGoal = Math.max(100, Math.trunc(goal));
   const nowIso = new Date().toISOString();
+  const preserveGoal = Boolean(options?.preserveExistingGoal);
 
   if (sqliteDb) {
-    await sqliteDb.execute(
-      `INSERT INTO daily_steps (date, steps, goal, updated_at)
-       VALUES (?, ?, ?, ?)
-       ON CONFLICT(date) DO UPDATE SET
-         steps = excluded.steps,
-         goal = excluded.goal,
-         updated_at = excluded.updated_at;`,
-      [dateKey, safeSteps, safeGoal, nowIso]
-    );
+    if (preserveGoal) {
+      await sqliteDb.execute(
+        `INSERT INTO daily_steps (date, steps, goal, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(date) DO UPDATE SET
+           steps = excluded.steps,
+           updated_at = excluded.updated_at;`,
+        [dateKey, safeSteps, safeGoal, nowIso]
+      );
+    } else {
+      await sqliteDb.execute(
+        `INSERT INTO daily_steps (date, steps, goal, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(date) DO UPDATE SET
+           steps = excluded.steps,
+           goal = excluded.goal,
+           updated_at = excluded.updated_at;`,
+        [dateKey, safeSteps, safeGoal, nowIso]
+      );
+    }
     await checkpointWal();
     return;
   }
@@ -1437,7 +1450,7 @@ export async function upsertDailySteps(
   const rec: DailyStepRecord = {
     date: dateKey,
     steps: safeSteps,
-    goal: safeGoal,
+    goal: preserveGoal && idx >= 0 && all[idx].goal > 0 ? all[idx].goal : safeGoal,
     updated_at: nowIso,
   };
   if (idx >= 0) all[idx] = rec;
@@ -1629,7 +1642,57 @@ export async function replaceAllFromBackup(
       throw err;
     }
 
-    // 3. 關閉外鍵檢查後切換主 events 表，再重建子表
+    // 3. 切換前先完整快照其餘 5 張資料表，確保任何一步失敗都能全表回滾不遺失資料
+    const [prevOverrides, prevAlarms, prevNotesRaw, prevNoteAtts, prevDailySteps] =
+      await Promise.all([
+        db.select<Parameters<typeof mapOverrideRow>[0][]>(
+          `SELECT event_id, occurrence_date, status, title, start_time, end_time, all_day,
+                  reminder_minutes, category, note, updated_at FROM event_overrides;`
+        ),
+        db.select<AlarmRecord[]>(
+          `SELECT id, label, hour, minute, days_of_week, enabled, snooze_minutes,
+                  sound_mode, template_type, created_at, updated_at FROM alarms;`
+        ),
+        db.select<Omit<NoteRecord, "attachments">[]>(
+          `SELECT id, title, content, mode, checklist_json, color, pinned, created_at, updated_at FROM notes;`
+        ),
+        db.select<NoteAttachment[]>(
+          `SELECT id, note_id, mime, data_url, width, height, created_at FROM note_attachments;`
+        ),
+        db.select<DailyStepRecord[]>(
+          `SELECT date, steps, goal, updated_at FROM daily_steps;`
+        ),
+      ]);
+
+    const insertOverrideRow = async (ov: EventOverride) => {
+      const dbReminder =
+        ov.reminder_minutes === undefined
+          ? null
+          : ov.reminder_minutes === null
+            ? -1
+            : ov.reminder_minutes;
+      await db.execute(
+        `INSERT INTO event_overrides (
+           event_id, occurrence_date, status, title, start_time, end_time, all_day,
+           reminder_minutes, category, note, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          ov.event_id,
+          ov.occurrence_date,
+          ov.status,
+          ov.title,
+          ov.start_time,
+          ov.end_time,
+          ov.all_day,
+          dbReminder,
+          ov.category,
+          ov.note,
+          ov.updated_at,
+        ]
+      );
+    };
+
+    // 4. 關閉外鍵檢查後切換主 events 表，再重建子表
     await db.execute("PRAGMA foreign_keys = OFF;").catch(() => {});
     try {
       await db.execute("DELETE FROM event_overrides;");
@@ -1642,31 +1705,7 @@ export async function replaceAllFromBackup(
       await db.execute("DELETE FROM events_restore_staging;");
 
       for (const ov of eventOverrides) {
-        const dbReminder =
-          ov.reminder_minutes === undefined
-            ? null
-            : ov.reminder_minutes === null
-              ? -1
-              : ov.reminder_minutes;
-        await db.execute(
-          `INSERT INTO event_overrides (
-             event_id, occurrence_date, status, title, start_time, end_time, all_day,
-             reminder_minutes, category, note, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
-          [
-            ov.event_id,
-            ov.occurrence_date,
-            ov.status,
-            ov.title,
-            ov.start_time,
-            ov.end_time,
-            ov.all_day,
-            dbReminder,
-            ov.category,
-            ov.note,
-            ov.updated_at,
-          ]
-        );
+        await insertOverrideRow(ov);
       }
 
       if (extras?.alarms !== undefined) {
@@ -1697,15 +1736,49 @@ export async function replaceAllFromBackup(
         }
       }
     } catch (err) {
+      // 完整回滾全部 6 張資料表，避免中途失敗造成資料遺失
       try {
+        await db.execute("DELETE FROM event_overrides;");
         await db.execute("DELETE FROM events;");
         await db.execute("INSERT INTO events SELECT * FROM events_restore_backup;");
+        for (const rawOv of prevOverrides) {
+          await insertOverrideRow(mapOverrideRow(rawOv));
+        }
+
+        if (extras?.alarms !== undefined) {
+          await db.execute("DELETE FROM alarms;");
+          for (const a of prevAlarms) {
+            await insertAlarmRow(db, a);
+          }
+        }
+
+        if (extras?.notes !== undefined) {
+          await db.execute("DELETE FROM note_attachments;");
+          await db.execute("DELETE FROM notes;");
+          for (const n of prevNotesRaw) {
+            await insertNoteRow(db, n);
+          }
+          for (const att of prevNoteAtts) {
+            await insertNoteAttachmentRow(db, att);
+          }
+        }
+
+        if (extras?.daily_steps !== undefined) {
+          await db.execute("DELETE FROM daily_steps;");
+          for (const s of prevDailySteps) {
+            await db.execute(
+              "INSERT INTO daily_steps (date, steps, goal, updated_at) VALUES (?, ?, ?, ?);",
+              [s.date, s.steps, s.goal, s.updated_at]
+            );
+          }
+        }
+
         const restoredRows = await db.select<{ cnt: number }[]>("SELECT COUNT(*) AS cnt FROM events;");
         if ((restoredRows[0]?.cnt ?? 0) === previousCount) {
           await db.execute("DELETE FROM events_restore_backup;");
         }
       } catch {
-        // 保留備份表供下次救回
+        // 保留 events_restore_backup 供下次救回
       }
       await db.execute("PRAGMA foreign_keys = ON;").catch(() => {});
       throw err;

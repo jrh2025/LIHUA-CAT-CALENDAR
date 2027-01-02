@@ -8,8 +8,8 @@ import { parseRecurrence, serializeRecurrence } from "./recurrence";
 
 const ICS_WEEKDAYS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"] as const;
 
-/** 將 RecurrenceRule 轉為 RFC 5545 RRULE 字串 */
-function recurrenceToRrule(rule: RecurrenceRule): string {
+/** 將 RecurrenceRule 轉為 RFC 5545 RRULE 字串（UNTIL 與 DTSTART 型別一致：全天用純日期、時段用本地浮動時間不加 Z） */
+function recurrenceToRrule(rule: RecurrenceRule, isAllDay: boolean): string {
   const parts: string[] = [`FREQ=${rule.freq.toUpperCase()}`];
   if (rule.interval && rule.interval > 1) {
     parts.push(`INTERVAL=${Math.trunc(rule.interval)}`);
@@ -22,7 +22,8 @@ function recurrenceToRrule(rule: RecurrenceRule): string {
     if (byDay) parts.push(`BYDAY=${byDay}`);
   }
   if (rule.until && /^\d{4}-\d{2}-\d{2}$/.test(rule.until)) {
-    parts.push(`UNTIL=${rule.until.replace(/-/g, "")}T235959Z`);
+    const compact = rule.until.replace(/-/g, "");
+    parts.push(isAllDay ? `UNTIL=${compact}` : `UNTIL=${compact}T235959`);
   } else if (rule.count && rule.count >= 1) {
     parts.push(`COUNT=${Math.trunc(rule.count)}`);
   }
@@ -200,7 +201,8 @@ export function exportEventsToIcs(
 
     const parsedRec = parseRecurrence(ev.recurrence);
     if (parsedRec) {
-      lines.push(`RRULE:${recurrenceToRrule(parsedRec)}`);
+      const isAllDay = ev.all_day === 1 || !ev.start_time || !TIME_RE.test(ev.start_time);
+      lines.push(`RRULE:${recurrenceToRrule(parsedRec, isAllDay)}`);
     }
 
     if (ev.reminder_minutes !== null) {

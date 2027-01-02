@@ -9,9 +9,11 @@ import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
 import android.media.AudioAttributes
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import java.util.Calendar
 import java.util.TimeZone
+import tw.xiaolihua.calendar.R
 import tw.xiaolihua.calendar.reminder.ReminderScheduler
 import tw.xiaolihua.calendar.widget.WidgetDbReader
 
@@ -36,8 +38,18 @@ data class NativeAlarmItem(
  */
 object AlarmScheduler {
     const val CHANNEL_ID = "lihua_alarms"
+    const val CHANNEL_ID_MEOW = "lihua_alarms_meow"
     const val CHANNEL_ID_VIBRATE = "lihua_alarms_vibrate"
     const val CHANNEL_NAME = "鬧鐘與倒數計時"
+
+    /** 依鬧鐘提示音模式選擇對應通知頻道 ID（純 Kotlin，利於 JVM 單元測試） */
+    fun resolveChannelId(soundMode: String): String {
+        return when (soundMode) {
+            "vibrate" -> CHANNEL_ID_VIBRATE
+            "meow" -> CHANNEL_ID_MEOW
+            else -> CHANNEL_ID
+        }
+    }
     const val ACTION_ALARM_FIRE = "tw.xiaolihua.calendar.ACTION_ALARM_FIRE"
     const val ACTION_ALARM_SNOOZE = "tw.xiaolihua.calendar.ACTION_ALARM_SNOOZE"
     const val ACTION_ALARM_DISMISS = "tw.xiaolihua.calendar.ACTION_ALARM_DISMISS"
@@ -173,6 +185,26 @@ object AlarmScheduler {
                 lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
             }
             manager.createNotificationChannel(channel)
+        }
+
+        if (manager.getNotificationChannel(CHANNEL_ID_MEOW) == null) {
+            val meowUri = Uri.parse("android.resource://${context.packageName}/${R.raw.cat_meow}")
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val meowChannel = NotificationChannel(
+                CHANNEL_ID_MEOW,
+                "$CHANNEL_NAME（小狸花喵叫）",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "使用小狸花喵叫音效提示的鬧鐘與吃藥提醒"
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 500, 300, 500, 300, 500)
+                setSound(meowUri, attrs)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+            }
+            manager.createNotificationChannel(meowChannel)
         }
 
         if (manager.getNotificationChannel(CHANNEL_ID_VIBRATE) == null) {

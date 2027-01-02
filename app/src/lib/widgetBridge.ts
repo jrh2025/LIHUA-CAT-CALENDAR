@@ -105,6 +105,7 @@ interface XiaolihuaNativeInterface {
   getStepCounterStatus?: () => string;
   requestActivityPermission?: () => boolean;
   syncStepsNow?: () => string;
+  replaceStepsHistoryFromBackup?: (historyJson: string) => boolean;
   getNotificationStatus?: () => string;
   requestNotificationPermission?: () => boolean;
   requestCoarseLocation?: () => boolean;
@@ -390,6 +391,25 @@ export function cancelAndroidTimer(): boolean {
   if (typeof fn !== "function") return false;
   try {
     return Boolean(fn.call(window.XiaolihuaNative));
+  } catch {
+    return false;
+  }
+}
+
+/** 以備份還原的每日計步歷史覆寫原生 SharedPreferences 快取（避免重開 App 蓋掉還原資料） */
+export function replaceAndroidStepsHistory(
+  records: readonly { date: string; steps: number }[]
+): boolean {
+  const fn = window.XiaolihuaNative?.replaceStepsHistoryFromBackup;
+  if (typeof fn !== "function") return false;
+  try {
+    const history: Record<string, number> = {};
+    for (const r of records) {
+      if (r.date && Number.isFinite(r.steps) && r.steps >= 0) {
+        history[r.date] = Math.trunc(r.steps);
+      }
+    }
+    return Boolean(fn.call(window.XiaolihuaNative, JSON.stringify(history)));
   } catch {
     return false;
   }

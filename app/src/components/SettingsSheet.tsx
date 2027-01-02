@@ -52,6 +52,7 @@ import {
   inspectAndroidWidgetSqlite,
   openAndroidExactAlarmSettings,
   openAndroidNotificationSettings,
+  replaceAndroidStepsHistory,
   requestAndroidNotificationPermission,
   requestPinAndroidWidget,
   rescheduleAndroidAlarms,
@@ -273,8 +274,9 @@ export function SettingsSheet({
     setBackupErrors([]);
     try {
       if (file.size > BACKUP_MAX_BYTES) {
+        const maxMb = Math.round(BACKUP_MAX_BYTES / (1024 * 1024));
         setBackupErrors([
-          `備份檔案過大（上限 10 MB，目前約 ${(file.size / (1024 * 1024)).toFixed(1)} MB）`,
+          `備份檔案過大（上限 ${maxMb} MB，目前約 ${(file.size / (1024 * 1024)).toFixed(1)} MB）`,
         ]);
         return;
       }
@@ -307,6 +309,9 @@ export function SettingsSheet({
         note_attachments: data.note_attachments,
         daily_steps: data.daily_steps,
       });
+      if (data.daily_steps !== undefined) {
+        replaceAndroidStepsHistory(data.daily_steps);
+      }
       onSettingsReplaced(nextSettings);
       onEventsChanged();
       syncNativeAfterEventChange();

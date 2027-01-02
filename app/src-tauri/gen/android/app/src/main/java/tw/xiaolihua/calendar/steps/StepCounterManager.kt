@@ -9,6 +9,7 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Build
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import androidx.core.content.ContextCompat
 import java.text.SimpleDateFormat
@@ -162,11 +163,51 @@ object StepCounterManager {
         return result.nextTodaySteps
     }
 
-    /** 短暫註冊感測器讀取一次硬體累計值後立刻釋放（背景 Worker／開關機用，最多等待 3 秒） */
-    fun snapshotIfPermittedBlocking(context: Context): Long? {
+    /** 解析備份還原用的歷史步數 JSON（{"YYYY-MM-DD": steps, ...}），純 Kotlin 利於 JVM 單元測試 */
+    fun parseBackupHistoryJson(historyJson: String): Map<String, Long> {
+        val result = linkedMapOf<String, Long>()
+        val regex = Regex("\"(\\d{4}-\\d{2}-\\d{2})\"\\s*:\\s*(\\d+)")
+        for (match in regex.findAll(historyJson)) {
+            val dateKey = match.groupValues[1]
+            val steps = match.groupValues[2].toLongOrNull() ?: continue
+            if (steps >= 0L) result[dateKey] = steps
+        }
+        return result
+    }
+
+    /** 以備份還原的計步歷史覆寫 SharedPreferences 快取（保留硬體基準 KEY_LAST_COUNTER 不動） */
+    fun replaceHistoryFromBackupJson(context: Context, historyJson: String): Boolean {
+        val parsed = parseBackupHistoryJson(historyJson)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val editor = prefs.edit()
+        for (key in prefs.all.keys) {
+            if (key.startsWith(KEY_HISTORY_PREFIX)) {
+                editor.remove(key)
+            }
+        }
+        val latest = parsed.entries.sortedByDescending { it.key }.take(MAX_HISTORY_DAYS)
+        for ((dateKey, steps) in latest) {
+            editor.putLong("$KEY_HISTORY_PREFIX$dateKey", steps)
+        }
+        val cur = todayKey()
+        editor.putString(KEY_LAST_DATE, cur)
+        editor.putLong(KEY_TODAY_STEPS, parsed[cur] ?: 0L)
+        editor.apply()
+        return true
+    }
+
+    /**
+     * 短暫註冊感測器讀取一次硬體累計值後立刻釋放（背景 Worker／goAsync BroadcastReceiver 用）
+     * 使用獨立 HandlerThread 背景 Looper 避免與呼叫端執行緒（特別是主執行緒）死鎖，預設逾時 2.5 秒。
+     */
+    fun snapshotIfPermittedBlocking(context: Context, timeoutMs: Long = 2500L): Long? {
         if (!isSensorSupported(context) || !isPermissionGranted(context)) return null
         val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return null
         val sensor = sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) ?: return null
+
+        val thread = HandlerThread("lihua-step-snapshot")
+        thread.start()
+        val bgHandler = Handler(thread.looper)
 
         val latch = CountDownLatch(1)
         var captured: Long? = null
@@ -183,14 +224,17 @@ object StepCounterManager {
         }
 
         val registered = try {
-            sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL, Handler(Looper.getMainLooper()))
+            sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL, bgHandler)
         } catch (_: Exception) {
             false
         }
-        if (!registered) return null
+        if (!registered) {
+            thread.quitSafely()
+            return null
+        }
 
         try {
-            latch.await(2500L, TimeUnit.MILLISECONDS)
+            latch.await(timeoutMs.coerceIn(200L, 5000L), TimeUnit.MILLISECONDS)
         } catch (_: InterruptedException) {
             // 忽略
         } finally {
@@ -199,6 +243,7 @@ object StepCounterManager {
             } catch (_: Exception) {
                 // 忽略
             }
+            thread.quitSafely()
         }
 
         val reading = captured ?: return null

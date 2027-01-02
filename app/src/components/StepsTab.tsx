@@ -196,7 +196,7 @@ export function StepsTab({
         </div>
         <p className="steps-privacy-hint">
           {isNative
-            ? "省電模式：硬體晶片背景計數＋App 開啟與定時快照，無常駐通知列；資料僅存本機。"
+            ? "省電模式：硬體晶片背景計數＋定時快照，無常駐通知列；資料僅存本機。若多日未開啟 App，期間累計步數將於下次同步時歸入當日。"
             : "網頁預覽模式：真實硬體計步需於 Android App 使用。"}
         </p>
       </div>

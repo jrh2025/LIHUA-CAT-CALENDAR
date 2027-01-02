@@ -59,4 +59,14 @@ class StepCounterManagerTest {
         assertEquals("2027-01-02", r.nextDateKey)
         assertEquals(180L, r.nextTodaySteps)
     }
+
+    @Test
+    fun parsesBackupHistoryJsonProperly() {
+        val parsed = StepCounterManager.parseBackupHistoryJson(
+            "{\"2027-01-01\": 5432, \"2027-01-02\": 8000, \"invalid\": 99}"
+        )
+        assertEquals(2, parsed.size)
+        assertEquals(5432L, parsed["2027-01-01"])
+        assertEquals(8000L, parsed["2027-01-02"])
+    }
 }

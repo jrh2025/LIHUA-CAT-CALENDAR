@@ -59,7 +59,6 @@ class AlarmReceiver : BroadcastReceiver() {
             }
 
             AlarmScheduler.ACTION_ALARM_FIRE -> {
-                if (!ReminderScheduler.isNotificationGranted(context)) return
                 val id = intent.getStringExtra(AlarmScheduler.EXTRA_ALARM_ID) ?: return
                 val label = intent.getStringExtra(AlarmScheduler.EXTRA_ALARM_LABEL) ?: "鬧鐘"
                 val snooze = intent.getIntExtra(AlarmScheduler.EXTRA_ALARM_SNOOZE, 10).coerceIn(1, 60)
@@ -69,6 +68,14 @@ class AlarmReceiver : BroadcastReceiver() {
                 val isOneShot = intent.getBooleanExtra(AlarmScheduler.EXTRA_ALARM_IS_ONESHOT, false)
                 val fromSnooze = intent.getBooleanExtra(AlarmScheduler.EXTRA_ALARM_FROM_SNOOZE, false)
                 val notifId = AlarmScheduler.stableRequestCode(id)
+
+                // 先標記單次觸發並重排重複鬧鐘，再檢查通知權限（避免權限暫關時導致重複鬧鐘斷排）
+                if (isOneShot && !fromSnooze) {
+                    AlarmScheduler.markOneShotFired(context, id, updatedAt)
+                }
+                AlarmScheduler.rescheduleAll(context)
+
+                if (!ReminderScheduler.isNotificationGranted(context)) return
 
                 val openIntent = Intent(context, MainActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -108,7 +115,7 @@ class AlarmReceiver : BroadcastReceiver() {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
 
-                val channelId = if (sound == "vibrate") AlarmScheduler.CHANNEL_ID_VIBRATE else AlarmScheduler.CHANNEL_ID
+                val channelId = AlarmScheduler.resolveChannelId(sound)
                 val title = if (tpl == "medicine") "小狸花吃藥提醒" else "小狸花鬧鐘"
 
                 val notif = NotificationCompat.Builder(context, channelId)
@@ -129,14 +136,6 @@ class AlarmReceiver : BroadcastReceiver() {
                 } catch (_: SecurityException) {
                     // 忽略權限遭撤銷
                 }
-
-                // 單次鬧鐘觸發後標記已觸發，避免 rescheduleAll 又排回隔天
-                if (isOneShot && !fromSnooze) {
-                    AlarmScheduler.markOneShotFired(context, id, updatedAt)
-                }
-
-                // 若為重複鬧鐘，自動排下一次觸發
-                AlarmScheduler.rescheduleAll(context)
             }
 
             AlarmScheduler.ACTION_TIMER_FIRE -> {

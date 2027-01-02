@@ -203,6 +203,23 @@ describe(".ics 匯出與匯入互通", () => {
     }
   });
 
+  it("RRULE 的 UNTIL 格式與 DTSTART 型別一致（全天純日期、時段浮動時間不加 Z）", () => {
+    const allDayUntil: CalendarEvent = {
+      ...ALL_DAY_EVENT,
+      id: "ev-rec-ad",
+      recurrence: JSON.stringify({ freq: "daily", interval: 1, until: "2027-02-20" }),
+    };
+    const timedUntil: CalendarEvent = {
+      ...TIMED_EVENT,
+      id: "ev-rec-tm",
+      recurrence: JSON.stringify({ freq: "daily", interval: 1, until: "2027-01-20" }),
+    };
+    const ics = exportEventsToIcs([allDayUntil, timedUntil]);
+    expect(ics).toContain("RRULE:FREQ=DAILY;UNTIL=20270220\r\n");
+    expect(ics).toContain("RRULE:FREQ=DAILY;UNTIL=20270120T235959\r\n");
+    expect(ics).not.toContain("UNTIL=20270120T235959Z");
+  });
+
   it("buildGoogleCalendarWebUrl 正確組裝時段與全天預填網址", () => {
     const timedUrl = buildGoogleCalendarWebUrl(TIMED_EVENT);
     expect(timedUrl).toContain("https://calendar.google.com/calendar/render?");

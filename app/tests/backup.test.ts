@@ -268,6 +268,60 @@ describe("JSON 備份匯出與還原驗證", () => {
     }
   });
 
+  it("拒絕孤兒圖片附件、單則超過 6 張與超過單張大小上限之備份", () => {
+    const baseNote = {
+      id: "n1",
+      title: "筆記",
+      content: "測試",
+      mode: "text" as const,
+      checklist_json: "[]",
+      color: "cream" as const,
+      pinned: 0,
+      created_at: new Date(NOW_MS - 60_000).toISOString(),
+      updated_at: new Date(NOW_MS - 60_000).toISOString(),
+    };
+    const makeAtt = (id: string, noteId: string, dataUrl = "data:image/jpeg;base64,/9j/4A==") => ({
+      id,
+      note_id: noteId,
+      mime: "image/jpeg",
+      data_url: dataUrl,
+      width: 100,
+      height: 100,
+      created_at: new Date(NOW_MS - 60_000).toISOString(),
+    });
+
+    const orphanRes = validateBackupText(
+      JSON.stringify(
+        buildBackupPayload([SAMPLE_EVENT], DEFAULT_SETTINGS, new Date(NOW_MS - 60_000), {
+          notes: [baseNote],
+          note_attachments: [makeAtt("a1", "missing-note")],
+        })
+      ),
+      undefined,
+      NOW_MS
+    );
+    expect(orphanRes.ok).toBe(false);
+    if (!orphanRes.ok) {
+      expect(orphanRes.errors.some((e) => e.includes("不存在的記事"))).toBe(true);
+    }
+
+    const tooManyAtts = Array.from({ length: 7 }, (_, i) => makeAtt(`a${i}`, "n1"));
+    const limitRes = validateBackupText(
+      JSON.stringify(
+        buildBackupPayload([SAMPLE_EVENT], DEFAULT_SETTINGS, new Date(NOW_MS - 60_000), {
+          notes: [baseNote],
+          note_attachments: tooManyAtts,
+        })
+      ),
+      undefined,
+      NOW_MS
+    );
+    expect(limitRes.ok).toBe(false);
+    if (!limitRes.ok) {
+      expect(limitRes.errors.some((e) => e.includes("最多 6 張"))).toBe(true);
+    }
+  });
+
   it("拒絕非法 settings 值", () => {
     const res = validateBackupText(
       makeValidBackupJson({

@@ -33,6 +33,14 @@ export const BACKUP_SCHEMA_VERSION = 2;
 /** 單份備份行程筆數上限 */
 export const BACKUP_MAX_EVENTS = 10_000;
 
+/** v2 新增資料表上限（防異常檔案耗盡裝置記憶體或空間） */
+export const BACKUP_MAX_ALARMS = 500;
+export const BACKUP_MAX_NOTES = 2_000;
+export const BACKUP_MAX_DAILY_STEPS = 5_000;
+export const BACKUP_MAX_ATTACHMENTS_PER_NOTE = 6;
+/** 單張圖片 data URL 長度上限（約 2 MB Base64） */
+export const BACKUP_MAX_ATTACHMENT_URL_CHARS = 2_800_000;
+
 /** 單份備份檔案大小上限（30 MB，容納記事圖片附件） */
 export const BACKUP_MAX_BYTES = 30 * 1024 * 1024;
 
@@ -471,6 +479,8 @@ export function validateBackupText(
   if (parsed.alarms !== undefined) {
     if (!Array.isArray(parsed.alarms)) {
       errors.push("鬧鐘資料（alarms）須為陣列");
+    } else if (parsed.alarms.length > BACKUP_MAX_ALARMS) {
+      errors.push(`鬧鐘筆數超過上限（最多 ${BACKUP_MAX_ALARMS} 筆）`);
     } else {
       validatedAlarms = [];
       for (const item of parsed.alarms) {
@@ -505,16 +515,20 @@ export function validateBackupText(
   }
 
   let validatedNotes: Omit<NoteRecord, "attachments">[] | undefined;
+  const noteIdSet = new Set<string>();
   if (parsed.notes !== undefined) {
     if (!Array.isArray(parsed.notes)) {
       errors.push("記事資料（notes）須為陣列");
+    } else if (parsed.notes.length > BACKUP_MAX_NOTES) {
+      errors.push(`記事筆數超過上限（最多 ${BACKUP_MAX_NOTES} 筆）`);
     } else {
       validatedNotes = [];
       for (const item of parsed.notes) {
-        if (!isPlainObject(item) || typeof item.id !== "string") {
+        if (!isPlainObject(item) || typeof item.id !== "string" || !item.id.trim()) {
           errors.push("記事資料項目格式無效");
           break;
         }
+        noteIdSet.add(item.id);
         validatedNotes.push({
           id: item.id,
           title: typeof item.title === "string" ? item.title : "",
@@ -536,6 +550,7 @@ export function validateBackupText(
       errors.push("記事附件資料（note_attachments）須為陣列");
     } else {
       validatedAttachments = [];
+      const countByNote = new Map<string, number>();
       for (const item of parsed.note_attachments) {
         if (
           !isPlainObject(item) ||
@@ -547,6 +562,20 @@ export function validateBackupText(
           errors.push("記事圖片附件格式無效");
           break;
         }
+        if (item.data_url.length > BACKUP_MAX_ATTACHMENT_URL_CHARS) {
+          errors.push("單張記事圖片附件超過大小上限（約 2 MB）");
+          break;
+        }
+        if (validatedNotes !== undefined && !noteIdSet.has(item.note_id)) {
+          errors.push("記事圖片附件參照到不存在的記事（note_id 無效）");
+          break;
+        }
+        const nextCnt = (countByNote.get(item.note_id) ?? 0) + 1;
+        if (nextCnt > BACKUP_MAX_ATTACHMENTS_PER_NOTE) {
+          errors.push(`單則記事圖片附件超過上限（最多 ${BACKUP_MAX_ATTACHMENTS_PER_NOTE} 張）`);
+          break;
+        }
+        countByNote.set(item.note_id, nextCnt);
         validatedAttachments.push({
           id: item.id,
           note_id: item.note_id,
@@ -564,6 +593,8 @@ export function validateBackupText(
   if (parsed.daily_steps !== undefined) {
     if (!Array.isArray(parsed.daily_steps)) {
       errors.push("計步資料（daily_steps）須為陣列");
+    } else if (parsed.daily_steps.length > BACKUP_MAX_DAILY_STEPS) {
+      errors.push(`計步紀錄筆數超過上限（最多 ${BACKUP_MAX_DAILY_STEPS} 筆）`);
     } else {
       validatedSteps = [];
       for (const item of parsed.daily_steps) {

@@ -312,11 +312,16 @@ export function App() {
       const entries = Object.entries(payload.history ?? {});
       for (const [dateKey, steps] of entries) {
         if (isValidDateKey(dateKey) && typeof steps === "number" && Number.isFinite(steps)) {
-          await upsertDailySteps(dateKey, steps, goal).catch(() => {});
+          // 歷史日期保留各自原本的目標值，僅今日套用目前設定目標
+          await upsertDailySteps(dateKey, steps, goal, {
+            preserveExistingGoal: dateKey !== payload.todayKey,
+          }).catch(() => {});
         }
       }
       if (payload.todayKey && isValidDateKey(payload.todayKey)) {
-        await upsertDailySteps(payload.todayKey, payload.todaySteps, goal).catch(() => {});
+        await upsertDailySteps(payload.todayKey, payload.todaySteps, goal, {
+          preserveExistingGoal: false,
+        }).catch(() => {});
       }
       await reloadSteps();
     },
