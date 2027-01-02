@@ -92,10 +92,55 @@ object StepCounterManager {
         }
     }
 
-    /** 檢查硬體是否具備低功耗 TYPE_STEP_COUNTER 感測器 */
+    private var activeForegroundListener: SensorEventListener? = null
+    private var activeForegroundSensorType: Int? = null
+
+    /** 純 Kotlin 單步偵測器遞增（TYPE_STEP_DETECTOR 備援，利於 JVM 單元測試） */
+    fun incrementSingleStep(
+        lastDateKey: String,
+        existingTodaySteps: Long,
+        currentDateKey: String
+    ): StepDeltaResult {
+        return if (currentDateKey != lastDateKey && lastDateKey.isNotBlank()) {
+            StepDeltaResult(
+                nextDateKey = currentDateKey,
+                nextLastCounter = -1L,
+                nextTodaySteps = 1L,
+                previousDateKeyToSave = lastDateKey,
+                previousDateSteps = existingTodaySteps.coerceAtLeast(0L)
+            )
+        } else {
+            StepDeltaResult(
+                nextDateKey = currentDateKey,
+                nextLastCounter = -1L,
+                nextTodaySteps = existingTodaySteps.coerceAtLeast(0L) + 1L,
+                previousDateKeyToSave = null,
+                previousDateSteps = 0L
+            )
+        }
+    }
+
+    /** 檢查硬體是否具備低功耗 TYPE_STEP_COUNTER 或備援 TYPE_STEP_DETECTOR 感測器 */
     fun isSensorSupported(context: Context): Boolean {
         val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return false
-        return sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null
+        return sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null ||
+            sm.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR) != null
+    }
+
+    /** 回傳偵測到的計步感測器類型（counter / detector / none） */
+    fun sensorTypeName(context: Context): String {
+        val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return "none"
+        return when {
+            sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null -> "counter"
+            sm.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR) != null -> "detector"
+            else -> "none"
+        }
+    }
+
+    /** 查詢是否已收到過至少一次硬體感測器讀數並建立基準 */
+    fun hasBaseline(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getLong(KEY_LAST_COUNTER, -1L) >= 0L || getCachedTodaySteps(context) > 0L
     }
 
     /** 檢查身體活動權限（Android 10+ 需動態授權 ACTIVITY_RECOGNITION） */
@@ -123,7 +168,26 @@ object StepCounterManager {
         val supported = isSensorSupported(context)
         val granted = isPermissionGranted(context)
         val todaySteps = getCachedTodaySteps(context)
-        return "{\"sensorSupported\":$supported,\"permissionGranted\":$granted,\"todaySteps\":$todaySteps}"
+        val baselineReady = hasBaseline(context)
+        val sensorType = sensorTypeName(context)
+        return "{\"sensorSupported\":$supported,\"permissionGranted\":$granted,\"todaySteps\":$todaySteps,\"baselineReady\":$baselineReady,\"sensorType\":\"$sensorType\"}"
+    }
+
+    /** 將 TYPE_STEP_DETECTOR 單步事件累加寫入 SharedPreferences */
+    fun persistSingleStep(context: Context, dateKey: String = todayKey()): Long {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val lastDate = prefs.getString(KEY_LAST_DATE, "").orEmpty()
+        val existingToday = prefs.getLong(KEY_TODAY_STEPS, 0L)
+        val result = incrementSingleStep(lastDate, existingToday, dateKey)
+        val editor = prefs.edit()
+        if (result.previousDateKeyToSave != null) {
+            editor.putLong("$KEY_HISTORY_PREFIX${result.previousDateKeyToSave}", result.previousDateSteps)
+        }
+        editor.putString(KEY_LAST_DATE, result.nextDateKey)
+        editor.putLong(KEY_TODAY_STEPS, result.nextTodaySteps)
+        editor.putLong("$KEY_HISTORY_PREFIX${result.nextDateKey}", result.nextTodaySteps)
+        editor.apply()
+        return result.nextTodaySteps
     }
 
     /** 將單筆硬體讀數寫入 SharedPreferences 並保留最近 60 天歷史 */
@@ -293,6 +357,81 @@ object StepCounterManager {
         }
     }
 
+    /** 開啟前景即時感測器監聽（僅在 App 前景執行，onPause 即反註冊釋放；無常駐通知） */
+    fun startForegroundListening(context: Context, onUpdated: (Long) -> Unit) {
+        if (!isSensorSupported(context) || !isPermissionGranted(context)) return
+        if (activeForegroundListener != null) return
+        val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return
+        val counterSensor = sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
+        val detectorSensor = sm.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)
+        val targetSensor = counterSensor ?: detectorSensor ?: return
+        val isCounter = counterSensor != null
+
+        val appCtx = context.applicationContext
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent?) {
+                val raw = event?.values?.firstOrNull() ?: return
+                val updated = if (isCounter) {
+                    persistReading(appCtx, raw.toLong().coerceAtLeast(0L))
+                } else {
+                    persistSingleStep(appCtx)
+                }
+                onUpdated(updated)
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+
+        val ok = try {
+            // maxReportLatencyUs = 0 要求即時回報，避免小米／HyperOS 批處理延遲
+            sm.registerListener(listener, targetSensor, SensorManager.SENSOR_DELAY_UI, 0)
+        } catch (_: Exception) {
+            false
+        }
+        if (ok) {
+            activeForegroundListener = listener
+            activeForegroundSensorType = if (isCounter) Sensor.TYPE_STEP_COUNTER else Sensor.TYPE_STEP_DETECTOR
+        }
+    }
+
+    /** 停止前景即時監聽（於 Activity.onPause 釋放感測器資源） */
+    fun stopForegroundListening(context: Context) {
+        val listener = activeForegroundListener ?: return
+        val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        try {
+            sm?.unregisterListener(listener)
+        } catch (_: Exception) {
+            // 忽略
+        }
+        activeForegroundListener = null
+        activeForegroundSensorType = null
+    }
+
+    /** 立即 flush 前景感測器 FIFO 緩衝；若尚未註冊則啟動前景監聽並觸發一次快速讀取 */
+    fun flushForegroundOrQuickRead(context: Context, onUpdated: (Long) -> Unit) {
+        if (!isSensorSupported(context) || !isPermissionGranted(context)) {
+            onUpdated(getCachedTodaySteps(context))
+            return
+        }
+        val active = activeForegroundListener
+        if (active != null) {
+            val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+            try {
+                sm?.flush(active)
+            } catch (_: Exception) {
+                // 忽略部分機型不支援 flush
+            }
+            if (activeForegroundSensorType == Sensor.TYPE_STEP_COUNTER) {
+                triggerQuickRead(context, onUpdated)
+            } else {
+                onUpdated(getCachedTodaySteps(context))
+            }
+            return
+        }
+        startForegroundListening(context, onUpdated)
+        triggerQuickRead(context, onUpdated)
+    }
+
     /** 輸出近 60 天步數 JSON 供前端同步寫入 SQLite daily_steps 表 */
     fun buildSyncPayloadJson(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -306,7 +445,9 @@ object StepCounterManager {
             }
             .sortedBy { it.first }
         val todaySteps = getCachedTodaySteps(context)
+        val baselineReady = hasBaseline(context)
+        val sensorType = sensorTypeName(context)
         val historyJson = entries.joinToString(",") { (d, s) -> "\"$d\":$s" }
-        return "{\"ok\":true,\"todayKey\":\"$curDate\",\"todaySteps\":$todaySteps,\"history\":{$historyJson},\"error\":null}"
+        return "{\"ok\":true,\"todayKey\":\"$curDate\",\"todaySteps\":$todaySteps,\"baselineReady\":$baselineReady,\"sensorType\":\"$sensorType\",\"history\":{$historyJson},\"error\":null}"
     }
 }

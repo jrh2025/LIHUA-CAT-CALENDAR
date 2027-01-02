@@ -402,7 +402,18 @@ export function App() {
           history: custom.detail.history ?? {},
           error: null,
         };
-        setStepSensorStatus((prev) => ({ ...prev, todaySteps: res.todaySteps }));
+        setStepSensorStatus((prev) => ({
+          ...prev,
+          todaySteps: res.todaySteps,
+          baselineReady:
+            custom.detail.baselineReady !== undefined
+              ? Boolean(custom.detail.baselineReady)
+              : prev.baselineReady,
+          sensorType:
+            typeof custom.detail.sensorType === "string"
+              ? custom.detail.sensorType
+              : prev.sensorType,
+        }));
         persistNativeStepsHistory(res, settings.step_goal);
       }
     };
@@ -982,8 +993,13 @@ export function App() {
     const res = syncAndroidStepsNow();
     if (res.available && res.ok) {
       await persistNativeStepsHistory(res, settings.step_goal);
-      setStepSensorStatus(getAndroidStepCounterStatus());
-      showToast(`已同步最新步數：${res.todaySteps.toLocaleString()} 步`);
+      const nextStatus = getAndroidStepCounterStatus();
+      setStepSensorStatus(nextStatus);
+      if (nextStatus.sensorSupported && !nextStatus.baselineReady && res.todaySteps === 0) {
+        showToast("計步感測器已待命，拿著手機走動幾步後就會即時更新！");
+      } else {
+        showToast(`已同步最新步數：${res.todaySteps.toLocaleString()} 步`);
+      }
     } else {
       await reloadSteps();
       showToast("已重新讀取本機步數紀錄");
@@ -1303,7 +1319,7 @@ export function App() {
       />
 
       {toastMsg ? (
-        <div className="toast" role="status" aria-live="polite">
+        <div className="toast-bar" role="status" aria-live="polite">
           {toastMsg}
         </div>
       ) : null}

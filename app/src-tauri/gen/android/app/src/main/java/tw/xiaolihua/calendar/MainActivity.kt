@@ -148,7 +148,10 @@ private class XiaolihuaJsBridge(
             activity.requestPermissions(arrayOf(Manifest.permission.ACTIVITY_RECOGNITION)) { granted ->
                 if (granted == true) {
                     StepSnapshotWorker.ensureScheduled(appContext)
-                    StepCounterManager.triggerQuickRead(appContext) {
+                    StepCounterManager.startForegroundListening(appContext) {
+                        activity.notifyStepsUpdated()
+                    }
+                    StepCounterManager.flushForegroundOrQuickRead(appContext) {
                         activity.notifyStepsUpdated()
                     }
                 }
@@ -158,10 +161,10 @@ private class XiaolihuaJsBridge(
         return false
     }
 
-    /** 同步並回傳近 60 天步數歷史 JSON（同時觸發一次前景快速更新） */
+    /** 同步並回傳近 60 天步數歷史 JSON（立即 flush 硬體緩衝＋啟動前景監聽） */
     @JavascriptInterface
     fun syncStepsNow(): String {
-        StepCounterManager.triggerQuickRead(appContext) {
+        StepCounterManager.flushForegroundOrQuickRead(appContext) {
             activity.notifyStepsUpdated()
         }
         return StepCounterManager.buildSyncPayloadJson(appContext)
@@ -394,10 +397,15 @@ class MainActivity : TauriActivity() {
         if (StepCounterManager.isSensorSupported(applicationContext) &&
             StepCounterManager.isPermissionGranted(applicationContext)
         ) {
-            StepCounterManager.triggerQuickRead(applicationContext) {
+            StepCounterManager.startForegroundListening(applicationContext) {
                 notifyStepsUpdated()
             }
         }
+    }
+
+    override fun onPause() {
+        StepCounterManager.stopForegroundListening(applicationContext)
+        super.onPause()
     }
 
     override fun onNewIntent(intent: Intent) {

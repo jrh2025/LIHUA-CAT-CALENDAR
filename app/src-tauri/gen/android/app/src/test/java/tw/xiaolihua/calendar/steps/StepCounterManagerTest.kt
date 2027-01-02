@@ -69,4 +69,16 @@ class StepCounterManagerTest {
         assertEquals(5432L, parsed["2027-01-01"])
         assertEquals(8000L, parsed["2027-01-02"])
     }
+
+    @Test
+    fun incrementSingleStepHandlesSameDayAndRollover() {
+        val same = StepCounterManager.incrementSingleStep("2027-01-02", 42L, "2027-01-02")
+        assertEquals(43L, same.nextTodaySteps)
+        assertNull(same.previousDateKeyToSave)
+
+        val rollover = StepCounterManager.incrementSingleStep("2027-01-01", 3200L, "2027-01-02")
+        assertEquals("2027-01-01", rollover.previousDateKeyToSave)
+        assertEquals(3200L, rollover.previousDateSteps)
+        assertEquals(1L, rollover.nextTodaySteps)
+    }
 }

@@ -1309,7 +1309,7 @@ button:focus-visible {
   left: 0;
   inset: 0;
   background: rgba(50, 32, 14, 0.48);
-  z-index: 40;
+  z-index: 80;
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -1779,7 +1779,7 @@ button:focus-visible {
   left: 0;
   inset: 0;
   background: rgba(40, 24, 10, 0.56);
-  z-index: 60;
+  z-index: 100;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1847,7 +1847,7 @@ button:focus-visible {
 .toast-bar {
   position: fixed;
   left: 50%;
-  bottom: max(20px, env(safe-area-inset-bottom, 0px));
+  bottom: calc(74px + max(12px, env(safe-area-inset-bottom, 0px)));
   transform: translateX(-50%);
   width: max-content;
   background: #33261a;
@@ -1859,7 +1859,7 @@ button:focus-visible {
   line-height: 1.4;
   max-width: calc(100vw - 24px);
   text-align: center;
-  z-index: 70;
+  z-index: 140;
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
   pointer-events: none;
 }
@@ -2269,7 +2269,7 @@ button:focus-visible {
   left: 50%;
   transform: translateX(-50%);
   bottom: 0;
-  z-index: 40;
+  z-index: 30;
   width: 100%;
   max-width: 480px;
   display: grid;

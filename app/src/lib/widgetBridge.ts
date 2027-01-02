@@ -79,6 +79,8 @@ export interface StepCounterStatusResult {
   sensorSupported: boolean;
   permissionGranted: boolean;
   todaySteps: number;
+  baselineReady?: boolean;
+  sensorType?: string;
 }
 
 /** 原生 Android 步數同步回傳資料（近 60 天每日步數 map） */
@@ -87,6 +89,8 @@ export interface StepSyncResult {
   ok: boolean;
   todayKey: string;
   todaySteps: number;
+  baselineReady?: boolean;
+  sensorType?: string;
   history: Record<string, number>;
   error: string | null;
 }
@@ -433,6 +437,8 @@ export function getAndroidStepCounterStatus(): StepCounterStatusResult {
       sensorSupported: Boolean(parsed.sensorSupported),
       permissionGranted: Boolean(parsed.permissionGranted),
       todaySteps: typeof parsed.todaySteps === "number" ? parsed.todaySteps : 0,
+      baselineReady: Boolean(parsed.baselineReady),
+      sensorType: typeof parsed.sensorType === "string" ? parsed.sensorType : undefined,
     };
   } catch {
     return {
@@ -464,6 +470,8 @@ export function syncAndroidStepsNow(): StepSyncResult {
       ok: Boolean(parsed.ok),
       todayKey: typeof parsed.todayKey === "string" ? parsed.todayKey : "",
       todaySteps: typeof parsed.todaySteps === "number" ? parsed.todaySteps : 0,
+      baselineReady: Boolean(parsed.baselineReady),
+      sensorType: typeof parsed.sensorType === "string" ? parsed.sensorType : undefined,
       history:
         parsed.history && typeof parsed.history === "object"
           ? (parsed.history as Record<string, number>)
