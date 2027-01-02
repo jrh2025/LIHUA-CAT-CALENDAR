@@ -7,6 +7,7 @@ import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
+import tw.xiaolihua.calendar.widget.LihuaWidgetProvider
 
 /**
  * 省電定時步數快照 Worker（每 4 小時讀取一次硬體計數晶片並寫入 SharedPreferences，無常駐通知）
@@ -19,6 +20,7 @@ class StepSnapshotWorker(
     override fun doWork(): Result {
         return try {
             StepCounterManager.snapshotIfPermittedBlocking(applicationContext)
+            LihuaWidgetProvider.triggerAllUpdates(applicationContext)
             Result.success()
         } catch (_: Exception) {
             Result.retry()

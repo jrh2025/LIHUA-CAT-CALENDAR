@@ -292,6 +292,7 @@ export function App() {
     if (updated) {
       await reloadAlarms();
       rescheduleAndroidAlarms();
+      refreshAndroidWidgets();
     }
   }, [reloadAlarms]);
 
@@ -643,9 +644,15 @@ export function App() {
         shouldReactWeatherRef.current = true;
       }
       setSettings((prev) => ({ ...prev, [key]: value }));
-      updateSetting(key, value).catch((err) => {
-        setDbError(err instanceof Error ? err.message : "設定儲存失敗");
-      });
+      updateSetting(key, value)
+        .then(() => {
+          if (key === "step_goal") {
+            refreshAndroidWidgets();
+          }
+        })
+        .catch((err) => {
+          setDbError(err instanceof Error ? err.message : "設定儲存失敗");
+        });
       if (key === "muted" && value === false) {
         emitCatAction("unmute");
       }
@@ -928,11 +935,12 @@ export function App() {
     setEditorOpen(true);
   }, []);
 
-  // 鬧鐘 CRUD wrappers
+  // 鬧鐘 CRUD wrappers（同步刷新時間小工具）
   const handleCreateAlarm = useCallback(
     async (input: AlarmInput) => {
       await createAlarm(input);
       await reloadAlarms();
+      refreshAndroidWidgets();
     },
     [reloadAlarms]
   );
@@ -940,6 +948,7 @@ export function App() {
     async (id: string, input: AlarmInput) => {
       await updateAlarm(id, input);
       await reloadAlarms();
+      refreshAndroidWidgets();
     },
     [reloadAlarms]
   );
@@ -947,6 +956,7 @@ export function App() {
     async (id: string, enabled: boolean) => {
       await toggleAlarmEnabled(id, enabled);
       await reloadAlarms();
+      refreshAndroidWidgets();
     },
     [reloadAlarms]
   );
@@ -954,15 +964,17 @@ export function App() {
     async (id: string) => {
       await deleteAlarm(id);
       await reloadAlarms();
+      refreshAndroidWidgets();
     },
     [reloadAlarms]
   );
 
-  // 記事 CRUD wrappers
+  // 記事 CRUD wrappers（同步刷新記事小工具）
   const handleCreateNote = useCallback(
     async (input: NoteSaveInput) => {
       await createNote(input);
       await reloadNotes();
+      refreshAndroidWidgets();
     },
     [reloadNotes]
   );
@@ -970,6 +982,7 @@ export function App() {
     async (id: string, input: NoteSaveInput) => {
       await updateNote(id, input);
       await reloadNotes();
+      refreshAndroidWidgets();
     },
     [reloadNotes]
   );
@@ -977,6 +990,7 @@ export function App() {
     async (id: string, pinned: boolean) => {
       await toggleNotePinned(id, pinned);
       await reloadNotes();
+      refreshAndroidWidgets();
     },
     [reloadNotes]
   );
@@ -984,15 +998,17 @@ export function App() {
     async (id: string) => {
       await deleteNote(id);
       await reloadNotes();
+      refreshAndroidWidgets();
     },
     [reloadNotes]
   );
 
-  // 計步器同步與預覽模擬
+  // 計步器同步與預覽模擬（同步刷新計步小工具）
   const handleSyncStepsNow = useCallback(async () => {
     const res = syncAndroidStepsNow();
     if (res.available && res.ok) {
       await persistNativeStepsHistory(res, settings.step_goal);
+      refreshAndroidWidgets();
       const nextStatus = getAndroidStepCounterStatus();
       setStepSensorStatus(nextStatus);
       if (nextStatus.sensorSupported && !nextStatus.baselineReady && res.todaySteps === 0) {
@@ -1002,6 +1018,7 @@ export function App() {
       }
     } else {
       await reloadSteps();
+      refreshAndroidWidgets();
       showToast("已重新讀取本機步數紀錄");
     }
   }, [persistNativeStepsHistory, reloadSteps, settings.step_goal, showToast]);

@@ -82,6 +82,45 @@
                 android:resource="@xml/widget_lihua_5x3_info" />
         </receiver>
 
+        <!-- v0.8.0 時間（鬧鐘）桌面小工具 -->
+        <receiver
+            android:name=".widget.LihuaClockWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_clock_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_lihua_clock_info" />
+        </receiver>
+
+        <!-- v0.8.0 記事本桌面小工具 -->
+        <receiver
+            android:name=".widget.LihuaNotesWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_notes_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_lihua_notes_info" />
+        </receiver>
+
+        <!-- v0.8.0 計步器桌面小工具（支援 2×2 與 4×2 縮放） -->
+        <receiver
+            android:name=".widget.LihuaStepsWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_steps_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_lihua_steps_info" />
+        </receiver>
+
         <!-- M5 跨午夜（00:05）與系統換日自動更新桌面小工具接收器 -->
         <receiver
             android:name=".widget.WidgetMidnightReceiver"

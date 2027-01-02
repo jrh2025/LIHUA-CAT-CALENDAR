@@ -33,8 +33,11 @@ import tw.xiaolihua.calendar.alarm.AlarmScheduler
 import tw.xiaolihua.calendar.reminder.ReminderScheduler
 import tw.xiaolihua.calendar.steps.StepCounterManager
 import tw.xiaolihua.calendar.steps.StepSnapshotWorker
+import tw.xiaolihua.calendar.widget.LihuaClockWidgetProvider
 import tw.xiaolihua.calendar.widget.LihuaLargeWidgetProvider
+import tw.xiaolihua.calendar.widget.LihuaNotesWidgetProvider
 import tw.xiaolihua.calendar.widget.LihuaSmallWidgetProvider
+import tw.xiaolihua.calendar.widget.LihuaStepsWidgetProvider
 import tw.xiaolihua.calendar.widget.LihuaWidgetProvider
 import tw.xiaolihua.calendar.widget.WidgetDbReader
 import tw.xiaolihua.calendar.widget.WidgetMidnightScheduler
@@ -91,6 +94,9 @@ private class XiaolihuaJsBridge(
             val providerClass = when (size) {
                 "2x2" -> LihuaSmallWidgetProvider::class.java
                 "5x3" -> LihuaLargeWidgetProvider::class.java
+                "clock" -> LihuaClockWidgetProvider::class.java
+                "notes" -> LihuaNotesWidgetProvider::class.java
+                "steps" -> LihuaStepsWidgetProvider::class.java
                 else -> LihuaWidgetProvider::class.java
             }
             val component = ComponentName(appContext, providerClass)
@@ -405,6 +411,7 @@ class MainActivity : TauriActivity() {
 
     override fun onPause() {
         StepCounterManager.stopForegroundListening(applicationContext)
+        LihuaWidgetProvider.triggerAllUpdates(applicationContext)
         super.onPause()
     }
 

@@ -74,7 +74,7 @@ class LihuaWidgetProvider : AppWidgetProvider() {
         private val WEEK_NAMES = arrayOf("日", "一", "二", "三", "四", "五", "六")
         private const val WIDE_THRESHOLD_DP = 210
 
-        /** 取得目前桌面上實際已放置的 2×2、4×2 與 5×3 小工具總數量 */
+        /** 取得目前桌面上實際已放置的所有小工具總數量（日曆 3 款＋時間／記事／計步 3 款） */
         fun getPlacedCount(context: Context): Int {
             val manager = AppWidgetManager.getInstance(context)
             val wideIds = manager.getAppWidgetIds(
@@ -86,15 +86,18 @@ class LihuaWidgetProvider : AppWidgetProvider() {
             val largeIds = manager.getAppWidgetIds(
                 ComponentName(context, LihuaLargeWidgetProvider::class.java)
             )
-            return wideIds.size + smallIds.size + largeIds.size
+            return wideIds.size + smallIds.size + largeIds.size +
+                LihuaClockWidgetProvider.getPlacedCount(context) +
+                LihuaNotesWidgetProvider.getPlacedCount(context) +
+                LihuaStepsWidgetProvider.getPlacedCount(context)
         }
 
-        /** 相容舊呼叫入口：更新所有 2×2、4×2 與 5×3 桌面小工具實例 */
+        /** 相容舊呼叫入口：更新所有桌面小工具實例 */
         fun triggerUpdate(context: Context): Int {
             return triggerAllUpdates(context)
         }
 
-        /** 主動觸發所有已放置的 2×2、4×2 與 5×3 小工具實例重新繪製，回傳總更新數量 */
+        /** 主動觸發所有已放置的日曆（2×2／4×2／5×3）與功能（時間／記事／計步）小工具重新繪製，回傳總更新數量 */
         fun triggerAllUpdates(context: Context): Int {
             val manager = AppWidgetManager.getInstance(context)
             val now = Date()
@@ -108,33 +111,38 @@ class LihuaWidgetProvider : AppWidgetProvider() {
             val largeIds = manager.getAppWidgetIds(
                 ComponentName(context, LihuaLargeWidgetProvider::class.java)
             )
-            if (wideIds.isEmpty() && smallIds.isEmpty() && largeIds.isEmpty()) {
-                return 0
+            var updatedCount = 0
+
+            if (wideIds.isNotEmpty() || smallIds.isNotEmpty() || largeIds.isNotEmpty()) {
+                val snapshot = WidgetDbReader.readSnapshot(context, todayKey)
+                for (id in wideIds) {
+                    val options = manager.getAppWidgetOptions(id)
+                    manager.updateAppWidget(
+                        id,
+                        buildResponsiveViews(context, id, snapshot, now, options, defaultIsWide = true)
+                    )
+                }
+                for (id in smallIds) {
+                    val options = manager.getAppWidgetOptions(id)
+                    manager.updateAppWidget(
+                        id,
+                        buildResponsiveViews(context, id, snapshot, now, options, defaultIsWide = false)
+                    )
+                }
+                for (id in largeIds) {
+                    val options = manager.getAppWidgetOptions(id)
+                    manager.updateAppWidget(
+                        id,
+                        buildResponsiveLargeViews(context, id, snapshot, now, options)
+                    )
+                }
+                updatedCount += wideIds.size + smallIds.size + largeIds.size
             }
 
-            val snapshot = WidgetDbReader.readSnapshot(context, todayKey)
-            for (id in wideIds) {
-                val options = manager.getAppWidgetOptions(id)
-                manager.updateAppWidget(
-                    id,
-                    buildResponsiveViews(context, id, snapshot, now, options, defaultIsWide = true)
-                )
-            }
-            for (id in smallIds) {
-                val options = manager.getAppWidgetOptions(id)
-                manager.updateAppWidget(
-                    id,
-                    buildResponsiveViews(context, id, snapshot, now, options, defaultIsWide = false)
-                )
-            }
-            for (id in largeIds) {
-                val options = manager.getAppWidgetOptions(id)
-                manager.updateAppWidget(
-                    id,
-                    buildResponsiveLargeViews(context, id, snapshot, now, options)
-                )
-            }
-            return wideIds.size + smallIds.size + largeIds.size
+            updatedCount += LihuaClockWidgetProvider.updateAll(context, now)
+            updatedCount += LihuaNotesWidgetProvider.updateAll(context)
+            updatedCount += LihuaStepsWidgetProvider.updateAll(context, todayKey)
+            return updatedCount
         }
 
         /** 依 API 等級與目前寬度建立響應式 RemoteViews */
@@ -361,6 +369,24 @@ class LihuaWidgetProvider : AppWidgetProvider() {
             val launchIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 putExtra(ReminderScheduler.EXTRA_LAUNCH_DATE, dateKey)
+            }
+            return PendingIntent.getActivity(
+                context,
+                requestCode,
+                launchIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
+
+        /** 建立開啟指定分頁（clock / notes / steps）的 PendingIntent，供三款功能小工具共用 */
+        fun createTabLaunchPendingIntent(
+            context: Context,
+            requestCode: Int,
+            tabId: String
+        ): PendingIntent {
+            val launchIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(tw.xiaolihua.calendar.alarm.AlarmScheduler.EXTRA_LAUNCH_TAB, tabId)
             }
             return PendingIntent.getActivity(
                 context,

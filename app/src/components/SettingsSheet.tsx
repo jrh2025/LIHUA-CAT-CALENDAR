@@ -57,6 +57,7 @@ import {
   requestPinAndroidWidget,
   rescheduleAndroidAlarms,
   syncNativeAfterEventChange,
+  type AndroidWidgetKind,
   type NotificationStatusResult,
   type ReminderRescheduleResult,
   type WidgetBridgeResult,
@@ -427,11 +428,19 @@ export function SettingsSheet({
     }
   };
 
-  const handlePinWidget = (size: "2x2" | "4x2" | "5x3") => {
-    const label = size === "2x2" ? "2×2" : size === "5x3" ? "5×3 大字" : "4×2";
+  const handlePinWidget = (size: AndroidWidgetKind) => {
+    const labelMap: Record<AndroidWidgetKind, string> = {
+      "2x2": "2×2 日曆",
+      "4x2": "4×2 日曆",
+      "5x3": "5×3 大字日曆",
+      clock: "時間（鬧鐘）",
+      notes: "記事本",
+      steps: "計步器",
+    };
+    const label = labelMap[size];
     const res = requestPinAndroidWidget(size);
     if (res.ok) {
-      onShowToast(`請在系統提示中確認加入 ${label} 小工具`);
+      onShowToast(`請在系統提示中確認加入${label}小工具`);
     } else if (!res.supported) {
       onShowToast("目前桌面啟動器不支援一鍵加入，請參考下方手動方式");
     } else {
@@ -1051,7 +1060,7 @@ export function SettingsSheet({
             <div className="widget-guide-card" aria-label="桌面小工具">
               <div className="spike-title">桌面小工具</div>
               <div className="spike-desc">
-                把小狸花放到手機桌面，隨時查看日期、現在時間、農曆與接下來的行程（支援 2×2、4×2 與 5×3 大字版三種尺寸）。
+                把小狸花放到手機桌面，隨時查看日曆（2×2／4×2／5×3 大字版），以及專屬的「時間、記事、計步」三款功能小工具。
               </div>
               {widgetSummary.available ? (
                 <>
@@ -1069,14 +1078,14 @@ export function SettingsSheet({
                             className="spike-btn"
                             onClick={() => handlePinWidget("2x2")}
                           >
-                            加入 2×2 小工具
+                            加入 2×2 日曆
                           </button>
                           <button
                             type="button"
                             className="spike-btn"
                             onClick={() => handlePinWidget("4x2")}
                           >
-                            加入 4×2 小工具
+                            加入 4×2 日曆
                           </button>
                         </div>
                         <button
@@ -1084,7 +1093,30 @@ export function SettingsSheet({
                           className="spike-btn"
                           onClick={() => handlePinWidget("5x3")}
                         >
-                          加入 5×3 大字小工具
+                          加入 5×3 大字日曆
+                        </button>
+                        <div className="widget-pin-row">
+                          <button
+                            type="button"
+                            className="spike-btn"
+                            onClick={() => handlePinWidget("clock")}
+                          >
+                            加入時間小工具
+                          </button>
+                          <button
+                            type="button"
+                            className="spike-btn"
+                            onClick={() => handlePinWidget("notes")}
+                          >
+                            加入記事小工具
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          className="spike-btn"
+                          onClick={() => handlePinWidget("steps")}
+                        >
+                          加入計步小工具
                         </button>
                       </div>
                     ) : null}

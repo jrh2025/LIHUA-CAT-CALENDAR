@@ -7,4 +7,10 @@
     <string name="widget_2x2_description">顯示今天國曆、現在時間、農曆、假日與隨天氣變換的小狸花貓</string>
     <string name="widget_description">顯示今天日期、現在時間、農曆、天氣與接下來 3 筆未完成行程</string>
     <string name="widget_5x3_description">大字護眼版：顯示今天日期、現在時間、農曆、天氣與接下來 3 筆未完成行程</string>
+    <string name="widget_clock_label">小狸花・時間 4×2</string>
+    <string name="widget_clock_description">顯示即時時鐘、今天國農曆與下一個即將響鈴的鬧鐘或吃藥提醒</string>
+    <string name="widget_notes_label">小狸花・記事 4×2</string>
+    <string name="widget_notes_description">顯示置頂與最新編輯的 3 則記事及核取清單完成進度</string>
+    <string name="widget_steps_label">小狸花・計步 4×2</string>
+    <string name="widget_steps_description">顯示今日步數、目標達成進度條、估算距離與消耗熱量</string>
 </resources>

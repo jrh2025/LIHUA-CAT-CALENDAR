@@ -10,6 +10,7 @@ import androidx.core.app.NotificationManagerCompat
 import tw.xiaolihua.calendar.MainActivity
 import tw.xiaolihua.calendar.R
 import tw.xiaolihua.calendar.reminder.ReminderScheduler
+import tw.xiaolihua.calendar.widget.LihuaWidgetProvider
 
 /**
  * 接收鬧鐘、貪睡、關閉與倒數計時器到期廣播，發送高優先通知（免 USE_FULL_SCREEN_INTENT）
@@ -74,6 +75,7 @@ class AlarmReceiver : BroadcastReceiver() {
                     AlarmScheduler.markOneShotFired(context, id, updatedAt)
                 }
                 AlarmScheduler.rescheduleAll(context)
+                LihuaWidgetProvider.triggerAllUpdates(context)
 
                 if (!ReminderScheduler.isNotificationGranted(context)) return
 

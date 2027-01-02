@@ -93,6 +93,12 @@ object AlarmScheduler {
         prefs.edit().putStringSet(KEY_FIRED_ONESHOTS, current).apply()
     }
 
+    /** 取得目前尚未同步關閉的已觸發單次鬧鐘鍵值集合（格式："id|updatedAt"） */
+    fun getFiredOneShotKeys(context: Context): Set<String> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getStringSet(KEY_FIRED_ONESHOTS, emptySet()).orEmpty()
+    }
+
     /** 回傳並清空待同步關閉的已觸發單次鬧鐘 ID JSON 陣列（供前端更新 SQLite enabled=0） */
     fun consumeFiredOneShotIdsJson(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

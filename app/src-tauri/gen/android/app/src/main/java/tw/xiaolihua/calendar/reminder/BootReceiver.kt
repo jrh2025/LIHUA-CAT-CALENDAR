@@ -36,10 +36,10 @@ class BootReceiver : BroadcastReceiver() {
                 } else {
                     ReminderScheduler.rescheduleAll(appCtx)
                     AlarmScheduler.rescheduleAll(appCtx)
-                    LihuaWidgetProvider.triggerAllUpdates(appCtx)
                     WidgetMidnightScheduler.scheduleNext(appCtx)
                     StepSnapshotWorker.ensureScheduled(appCtx)
                     StepCounterManager.snapshotIfPermittedBlocking(appCtx, timeoutMs = 2500L)
+                    LihuaWidgetProvider.triggerAllUpdates(appCtx)
                 }
             } finally {
                 pendingResult.finish()

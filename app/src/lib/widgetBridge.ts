@@ -217,8 +217,11 @@ export function getAndroidWidgetSummary(): WidgetSummaryResult {
   }
 }
 
-/** 呼叫 Android 原生 API 請求將 2×2、4×2 或 5×3 大字小工具加到桌面 */
-export function requestPinAndroidWidget(size: "2x2" | "4x2" | "5x3"): PinWidgetResult {
+/** 可釘選到桌面的小工具種類（日曆 3 尺寸＋時間／記事／計步 3 款） */
+export type AndroidWidgetKind = "2x2" | "4x2" | "5x3" | "clock" | "notes" | "steps";
+
+/** 呼叫 Android 原生 API 請求將指定小工具加到桌面 */
+export function requestPinAndroidWidget(size: AndroidWidgetKind): PinWidgetResult {
   const fn = window.XiaolihuaNative?.requestPinWidget;
   if (typeof fn !== "function") {
     return { available: false, ok: false, supported: false };
